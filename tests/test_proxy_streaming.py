@@ -120,6 +120,171 @@ def test_streaming_detokenizes_across_chunks(app_settings):
     )
 
 
+def prime_vault_then_stream(app_settings, stream_body: bytes) -> str:
+    def upstream_side_effect(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if body.get("stream") is True:
+            return httpx.Response(
+                200,
+                content=stream_body,
+                headers={"content-type": "text/event-stream"},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "id": "msg_0",
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "text", "text": "ok"}],
+            },
+        )
+
+    respx.post(UPSTREAM).mock(side_effect=upstream_side_effect)
+    app = create_app(app_settings, detector=FakeDetector())
+    with TestClient(app) as client:
+        client.post(
+            "/v1/messages",
+            json={
+                "model": "claude-sonnet-5",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": "Écris à jean.dupont@example.com pour Jean Dupont",
+                    }
+                ],
+            },
+        )
+        resp = client.post(
+            "/v1/messages",
+            json={
+                "model": "claude-sonnet-5",
+                "stream": True,
+                "messages": [{"role": "user", "content": "continue"}],
+            },
+        )
+    assert resp.status_code == 200
+    return resp.text
+
+
+def collect_delta_field(raw: str, field: str) -> str:
+    text = ""
+    for _, payload in parse_sse(raw):
+        if payload.get("type") == "content_block_delta" and field in payload.get(
+            "delta", {}
+        ):
+            text += payload["delta"][field]
+    return text
+
+
+@respx.mock
+def test_streaming_detokenizes_input_json_delta_split_across_chunks(app_settings):
+    body = sse(
+        [
+            ("message_start", {"type": "message_start", "message": {"id": "msg_1"}}),
+            (
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {
+                        "type": "tool_use",
+                        "id": "toolu_1",
+                        "name": "send_email",
+                        "input": {},
+                    },
+                },
+            ),
+            (
+                "content_block_delta",
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "input_json_delta", "partial_json": '{"to": "[EM'},
+                },
+            ),
+            (
+                "content_block_delta",
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "input_json_delta", "partial_json": 'AIL_1]"}'},
+                },
+            ),
+            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            ("message_stop", {"type": "message_stop"}),
+        ]
+    )
+    raw = prime_vault_then_stream(app_settings, body)
+    joined = collect_delta_field(raw, "partial_json")
+    assert json.loads(joined) == {"to": "jean.dupont@example.com"}
+
+
+@respx.mock
+def test_streaming_detokenizes_thinking_delta(app_settings):
+    body = sse(
+        [
+            (
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {"type": "thinking", "thinking": ""},
+                },
+            ),
+            (
+                "content_block_delta",
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "thinking_delta", "thinking": "plan pour [PERS"},
+                },
+            ),
+            (
+                "content_block_delta",
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "thinking_delta", "thinking": "ON_1] demain"},
+                },
+            ),
+            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+        ]
+    )
+    raw = prime_vault_then_stream(app_settings, body)
+    assert collect_delta_field(raw, "thinking") == "plan pour Jean Dupont demain"
+
+
+@respx.mock
+def test_streaming_buffers_do_not_cross_between_blocks(app_settings):
+    body = sse(
+        [
+            ("content_block_start", {"type": "content_block_start", "index": 0}),
+            delta("texte [PERS", index=0),
+            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            (
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": 1,
+                    "content_block": {"type": "tool_use", "id": "t", "name": "n", "input": {}},
+                },
+            ),
+            (
+                "content_block_delta",
+                {
+                    "type": "content_block_delta",
+                    "index": 1,
+                    "delta": {"type": "input_json_delta", "partial_json": '{"a": "ON_1]"}'},
+                },
+            ),
+            ("content_block_stop", {"type": "content_block_stop", "index": 1}),
+        ]
+    )
+    raw = prime_vault_then_stream(app_settings, body)
+    assert collect_delta_field(raw, "text") == "texte [PERS"
+    assert collect_delta_field(raw, "partial_json") == '{"a": "ON_1]"}'
+
+
 @respx.mock
 def test_streaming_flushes_pending_before_block_stop(app_settings):
     body = sse(

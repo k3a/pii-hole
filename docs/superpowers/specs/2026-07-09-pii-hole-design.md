@@ -98,10 +98,14 @@ cible = poste individuel ou petite équipe derrière une instance.
 
 ### stream.py — dé-tokenisation SSE
 
-- Réponse non-streaming : simple remplacement jetons → valeurs dans le JSON.
-- Réponse streaming : buffer glissant sur les événements `content_block_delta` ;
-  si la fin d'un chunk peut être un début de jeton (ex. `[PER`), on retient ce
-  suffixe jusqu'au chunk suivant. Relâche immédiate dès que le doute est levé.
+- Réponse non-streaming : remplacement jetons → valeurs dans les blocs `text`,
+  `thinking` (champ `thinking`) et `tool_use` (toutes les chaînes de `input`,
+  dicts et listes imbriqués compris).
+- Réponse streaming : buffer glissant sur les événements `content_block_delta`
+  (`text_delta`, `thinking_delta` et `input_json_delta` via `partial_json`,
+  valeurs ré-échappées JSON) ; si la fin d'un chunk peut être un début de jeton
+  (ex. `[PER`), on retient ce suffixe jusqu'au chunk suivant. Relâche immédiate
+  dès que le doute est levé. Un buffer indépendant par index de bloc.
 - Cas limites couverts : jeton à cheval sur deux chunks, jeton en tout début et
   toute fin de flux, faux départ (`[Note` qui n'est pas un jeton), fin de flux
   avec suffixe en attente (flush).

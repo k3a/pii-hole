@@ -16,7 +16,7 @@ from .audit import AuditLog
 from .config import Settings
 from .mapping import TokenVault
 from .payload import transform_request, transform_response
-from .stream import StreamDetokenizer
+from .stream import JsonFragmentVault, StreamDetokenizer
 
 logger = logging.getLogger("piihole")
 
@@ -39,9 +39,17 @@ RESPONSE_SKIP_HEADERS = {
 }
 
 
+DELTA_FIELDS = {
+    "text_delta": "text",
+    "input_json_delta": "partial_json",
+    "thinking_delta": "thinking",
+}
+
+
 class SseTransformer:
-    def __init__(self, detok: StreamDetokenizer) -> None:
-        self._detok = detok
+    def __init__(self, vault: TokenVault) -> None:
+        self._vault = vault
+        self._detoks: dict[int, tuple[str, StreamDetokenizer]] = {}
         self._lines: list[str] = []
 
     def feed_line(self, line: str) -> str:
@@ -52,6 +60,18 @@ class SseTransformer:
 
     def flush(self) -> str:
         return self._emit() if self._lines else ""
+
+    def _detok_for(self, index: int, delta_type: str) -> StreamDetokenizer:
+        entry = self._detoks.get(index)
+        if entry is None or entry[0] != delta_type:
+            source = (
+                JsonFragmentVault(self._vault)
+                if delta_type == "input_json_delta"
+                else self._vault
+            )
+            entry = (delta_type, StreamDetokenizer(source))
+            self._detoks[index] = entry
+        return entry[1]
 
     def _emit(self) -> str:
         block, self._lines = self._lines, []
@@ -68,24 +88,34 @@ class SseTransformer:
             except json.JSONDecodeError:
                 out.append(line)
                 continue
+            delta_type = payload.get("delta", {}).get("type")
             if (
                 payload.get("type") == "content_block_delta"
-                and payload.get("delta", {}).get("type") == "text_delta"
+                and delta_type in DELTA_FIELDS
             ):
-                payload["delta"]["text"] = self._detok.feed(payload["delta"]["text"])
+                field = DELTA_FIELDS[delta_type]
+                detok = self._detok_for(payload.get("index", 0), delta_type)
+                payload["delta"][field] = detok.feed(payload["delta"][field])
             elif payload.get("type") == "content_block_stop":
-                rest = self._detok.flush()
-                if rest:
-                    synthetic = {
-                        "type": "content_block_delta",
-                        "index": payload.get("index", 0),
-                        "delta": {"type": "text_delta", "text": rest},
-                    }
-                    prefix = (
-                        "event: content_block_delta\ndata: "
-                        + json.dumps(synthetic)
-                        + "\n\n"
-                    )
+                index = payload.get("index", 0)
+                entry = self._detoks.pop(index, None)
+                if entry is not None:
+                    pending_type, detok = entry
+                    rest = detok.flush()
+                    if rest:
+                        synthetic = {
+                            "type": "content_block_delta",
+                            "index": index,
+                            "delta": {
+                                "type": pending_type,
+                                DELTA_FIELDS[pending_type]: rest,
+                            },
+                        }
+                        prefix = (
+                            "event: content_block_delta\ndata: "
+                            + json.dumps(synthetic)
+                            + "\n\n"
+                        )
             out.append("data: " + json.dumps(payload))
         return prefix + "\n".join(out) + "\n\n"
 
@@ -225,8 +255,7 @@ def create_app(
                     media_type=upstream.headers.get("content-type"),
                     headers=extra_headers,
                 )
-            detok = StreamDetokenizer(vault)
-            transformer = SseTransformer(detok)
+            transformer = SseTransformer(vault)
 
             async def stream():
                 try:

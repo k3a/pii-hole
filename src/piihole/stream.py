@@ -1,15 +1,30 @@
 from __future__ import annotations
 
+import json
 import re
 
-from .mapping import TokenVault
+from .mapping import TOKEN_RE, TokenVault
 
 MAX_TOKEN_LEN = 24
 _PARTIAL_RE = re.compile(r"\[[A-Z]{0,6}(?:_\d{0,10})?$")
 
 
-class StreamDetokenizer:
+class JsonFragmentVault:
     def __init__(self, vault: TokenVault) -> None:
+        self._vault = vault
+
+    def detokenize(self, text: str) -> str:
+        def replace(match: re.Match[str]) -> str:
+            value = self._vault.resolve(match.group(0))
+            if value is None:
+                return match.group(0)
+            return json.dumps(value)[1:-1]
+
+        return TOKEN_RE.sub(replace, text)
+
+
+class StreamDetokenizer:
+    def __init__(self, vault: TokenVault | JsonFragmentVault) -> None:
         self._vault = vault
         self._pending = ""
 

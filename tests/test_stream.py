@@ -1,5 +1,7 @@
+import json
+
 from piihole.mapping import TokenVault
-from piihole.stream import StreamDetokenizer
+from piihole.stream import JsonFragmentVault, StreamDetokenizer
 
 
 def make_vault() -> TokenVault:
@@ -45,3 +47,16 @@ def test_oversized_bracket_run_is_released():
     detok = StreamDetokenizer(make_vault())
     text = "tableau [" + "A" * 40
     assert detok.feed(text) == text
+
+
+def test_json_fragment_detokenization_escapes_special_characters():
+    vault = TokenVault()
+    token = vault.tokenize('pa"ss\\word', "SECRET")
+    out = JsonFragmentVault(vault).detokenize('{"secret": "' + token + '"}')
+    assert json.loads(out) == {"secret": 'pa"ss\\word'}
+
+
+def test_json_fragment_leaves_unknown_tokens_untouched():
+    vault = TokenVault()
+    text = '{"a": "[SECRET_9]"}'
+    assert JsonFragmentVault(vault).detokenize(text) == text

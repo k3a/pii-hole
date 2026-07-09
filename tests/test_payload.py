@@ -69,3 +69,40 @@ def test_transform_response():
     assert out["content"][0]["text"] == "HELLO"
     assert out["content"][1]["name"] == "x"
     assert body["content"][0]["text"] == "hello"
+
+
+def test_transform_response_recurses_into_tool_use_input():
+    body = {
+        "content": [
+            {
+                "type": "tool_use",
+                "id": "t1",
+                "name": "send_email",
+                "input": {
+                    "to": "[email_1]",
+                    "meta": {"cc": ["[email_2]", 42], "urgent": True},
+                    "attachments": [{"note": "[email_1]"}],
+                },
+            }
+        ]
+    }
+    out = transform_response(body, UPPER)
+    tool_input = out["content"][0]["input"]
+    assert tool_input["to"] == "[EMAIL_1]"
+    assert tool_input["meta"]["cc"] == ["[EMAIL_2]", 42]
+    assert tool_input["meta"]["urgent"] is True
+    assert tool_input["attachments"][0]["note"] == "[EMAIL_1]"
+    assert body["content"][0]["input"]["to"] == "[email_1]"
+
+
+def test_transform_response_detokenizes_thinking_blocks():
+    body = {
+        "content": [
+            {"type": "thinking", "thinking": "plan for [person_1]", "signature": "sig"},
+            {"type": "text", "text": "done"},
+        ]
+    }
+    out = transform_response(body, UPPER)
+    assert out["content"][0]["thinking"] == "PLAN FOR [PERSON_1]"
+    assert out["content"][0]["signature"] == "sig"
+    assert out["content"][1]["text"] == "DONE"
