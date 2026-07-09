@@ -1,0 +1,52 @@
+import os
+import stat
+
+from piihole.audit import AuditLog
+
+
+async def test_record_and_recent(tmp_path):
+    log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
+    await log.open()
+    await log.record("req1", "EMAIL_ADDRESS", "a@b.fr", "[EMAIL_1]", "fr", "request")
+    await log.record("req1", "PERSON", "Jean Dupont", "[PERSON_1]", "fr", "request")
+    rows = await log.recent(limit=10)
+    assert len(rows) == 2
+    assert rows[0]["entity_type"] == "PERSON"
+    assert rows[0]["value"] == "Jean Dupont"
+    assert rows[0]["direction"] == "request"
+    await log.close()
+
+
+async def test_file_permissions_600(tmp_path):
+    path = tmp_path / "audit.db"
+    log = AuditLog(str(path), retention_days=30)
+    await log.open()
+    mode = stat.S_IMODE(os.stat(path).st_mode)
+    assert mode == 0o600
+    await log.close()
+
+
+async def test_stats_and_failures(tmp_path):
+    log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
+    await log.open()
+    await log.record("r1", "EMAIL_ADDRESS", "a@b.fr", "[EMAIL_1]", "fr", "request")
+    await log.record("r2", "EMAIL_ADDRESS", "c@d.fr", "[EMAIL_2]", "en", "request")
+    await log.record_failure("r3", "TimeoutError()")
+    s = await log.stats()
+    assert s["total_events"] == 3
+    assert s["failures"] == 1
+    assert s["by_type"]["EMAIL_ADDRESS"] == 2
+    await log.close()
+
+
+async def test_purge_removes_old_rows(tmp_path):
+    log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
+    await log.open()
+    await log.record("r1", "PERSON", "Jean", "[PERSON_1]", "fr", "request")
+    await log._db.execute(
+        "UPDATE events SET ts = '2020-01-01T00:00:00+00:00'"
+    )
+    await log._db.commit()
+    assert await log.purge() == 1
+    assert await log.recent() == []
+    await log.close()

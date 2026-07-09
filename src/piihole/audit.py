@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+import os
+from datetime import datetime, timedelta, timezone
+
+import aiosqlite
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    value TEXT,
+    token TEXT,
+    lang TEXT,
+    direction TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_events_ts ON events (ts);
+"""
+
+
+class AuditLog:
+    def __init__(self, db_path: str, retention_days: int) -> None:
+        self.db_path = db_path
+        self.retention_days = retention_days
+        self._db: aiosqlite.Connection | None = None
+
+    async def open(self) -> None:
+        self._db = await aiosqlite.connect(self.db_path)
+        self._db.row_factory = aiosqlite.Row
+        await self._db.executescript(SCHEMA)
+        await self._db.commit()
+        os.chmod(self.db_path, 0o600)
+
+    async def close(self) -> None:
+        if self._db is not None:
+            await self._db.close()
+            self._db = None
+
+    async def record(
+        self,
+        request_id: str,
+        entity_type: str,
+        value: str,
+        token: str,
+        lang: str | None,
+        direction: str,
+    ) -> None:
+        await self._db.execute(
+            "INSERT INTO events (ts, request_id, entity_type, value, token, lang, direction)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                datetime.now(timezone.utc).isoformat(),
+                request_id,
+                entity_type,
+                value,
+                token,
+                lang,
+                direction,
+            ),
+        )
+        await self._db.commit()
+
+    async def record_failure(self, request_id: str, reason: str) -> None:
+        await self.record(request_id, "DETECTION_FAILURE", reason, "", None, "request")
+
+    async def purge(self) -> int:
+        cutoff = (
+            datetime.now(timezone.utc) - timedelta(days=self.retention_days)
+        ).isoformat()
+        cursor = await self._db.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
+        await self._db.commit()
+        return cursor.rowcount
+
+    async def stats(self) -> dict:
+        total = (await (await self._db.execute("SELECT COUNT(*) FROM events")).fetchone())[0]
+        failures = (
+            await (
+                await self._db.execute(
+                    "SELECT COUNT(*) FROM events WHERE entity_type = 'DETECTION_FAILURE'"
+                )
+            ).fetchone()
+        )[0]
+        by_type: dict[str, int] = {}
+        async with self._db.execute(
+            "SELECT entity_type, COUNT(*) AS n FROM events GROUP BY entity_type"
+        ) as cursor:
+            async for row in cursor:
+                by_type[row["entity_type"]] = row["n"]
+        return {"total_events": total, "failures": failures, "by_type": by_type}
+
+    async def recent(self, limit: int = 50, offset: int = 0) -> list[dict]:
+        async with self._db.execute(
+            "SELECT ts, request_id, entity_type, value, token, lang, direction"
+            " FROM events ORDER BY id DESC LIMIT ? OFFSET ?",
+            (limit, offset),
+        ) as cursor:
+            return [dict(row) async for row in cursor]
