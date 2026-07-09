@@ -1,9 +1,34 @@
 import pytest
 
 from piihole.config import Settings
-from piihole.detector import Detector
+from piihole.detector import Detection, Detector
+from piihole.mapping import TokenVault
 
 
 @pytest.fixture(scope="session")
 def detector() -> Detector:
     return Detector(Settings.from_env())
+
+
+class FakeDetector:
+    def anonymize(self, text: str, vault: TokenVault):
+        detections = []
+        for value, entity_type in (
+            ("jean.dupont@example.com", "EMAIL_ADDRESS"),
+            ("Jean Dupont", "PERSON"),
+        ):
+            if value in text:
+                token = vault.tokenize(value, entity_type)
+                text = text.replace(value, token)
+                detections.append(Detection(value, token, entity_type, "fr"))
+        return text, detections
+
+
+class FailingDetector:
+    def anonymize(self, text: str, vault: TokenVault):
+        raise RuntimeError("boom")
+
+
+@pytest.fixture
+def app_settings(tmp_path) -> Settings:
+    return Settings(db_path=str(tmp_path / "audit.db"))
