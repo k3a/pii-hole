@@ -70,7 +70,8 @@ cible = poste individuel ou petite équipe derrière une instance.
 
 - Presidio Analyzer avec deux `NlpEngine` spaCy (`fr_core_news_lg`, `en_core_web_lg`).
 - Chaque texte est analysé dans les deux langues, résultats fusionnés ; en cas de
-  chevauchement de spans, le score le plus haut gagne.
+  chevauchement de spans, les spans sont fusionnés sur l'union de leurs étendues,
+  le type d'entité et le token étant repris du span le mieux scoré.
 - Recognizers regex custom pour les secrets : clés Anthropic/OpenAI (`sk-*`),
   GitHub (`ghp_*`, `github_pat_*`), AWS (`AKIA*` + secret key), JWT
   (`eyJ*.eyJ*.*`), URL avec credentials, patterns type `password=`.

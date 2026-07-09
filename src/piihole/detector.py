@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer
+from presidio_analyzer import (
+    AnalyzerEngine,
+    Pattern,
+    PatternRecognizer,
+    RecognizerResult,
+)
 from presidio_analyzer.nlp_engine import NlpEngineProvider
 
 from .config import Settings
@@ -36,6 +41,13 @@ class Detection:
     token: str
     entity_type: str
     lang: str
+
+
+@dataclass(frozen=True)
+class MergedSpan:
+    start: int
+    end: int
+    entity_type: str
 
 
 class Detector:
@@ -81,15 +93,24 @@ class Detector:
         return out, detections
 
     @staticmethod
-    def _merge_overlaps(candidates: list) -> list:
-        kept: list = []
-        for result, lang in sorted(
-            candidates, key=lambda item: item[0].score, reverse=True
-        ):
-            overlaps = any(
-                not (result.end <= other.start or result.start >= other.end)
-                for other, _ in kept
-            )
-            if not overlaps:
-                kept.append((result, lang))
-        return kept
+    def _merge_overlaps(
+        candidates: list[tuple[RecognizerResult, str]],
+    ) -> list[tuple[MergedSpan, str]]:
+        ordered = sorted(candidates, key=lambda item: item[0].start)
+        groups: list[list[tuple[RecognizerResult, str]]] = []
+        group_end = None
+        for item in ordered:
+            result, _ = item
+            if groups and result.start < group_end:
+                groups[-1].append(item)
+                group_end = max(group_end, result.end)
+            else:
+                groups.append([item])
+                group_end = result.end
+        merged: list[tuple[MergedSpan, str]] = []
+        for group in groups:
+            winner, winner_lang = max(group, key=lambda item: item[0].score)
+            start = min(result.start for result, _ in group)
+            end = max(result.end for result, _ in group)
+            merged.append((MergedSpan(start, end, winner.entity_type), winner_lang))
+        return merged
