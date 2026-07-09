@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pii-hole</title>
+<style>
+:root { --bg:#0b1120; --card:#151d31; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --danger:#f87171; }
+* { box-sizing:border-box; margin:0; }
+body { background:var(--bg); color:var(--text); font:15px/1.5 system-ui,sans-serif; padding:2rem; }
+h1 { font-size:1.4rem; margin-bottom:1.5rem; }
+h1 span { color:var(--accent); }
+.cards { display:flex; gap:1rem; flex-wrap:wrap; margin-bottom:2rem; }
+.card { background:var(--card); border-radius:8px; padding:1rem 1.5rem; min-width:140px; }
+.card .num { font-size:1.8rem; font-weight:700; }
+.card .label { color:var(--muted); font-size:.85rem; }
+.card.failures .num { color:var(--danger); }
+table { width:100%; border-collapse:collapse; background:var(--card); border-radius:8px; overflow:hidden; }
+th, td { text-align:left; padding:.5rem .9rem; font-size:.85rem; }
+th { color:var(--muted); font-weight:600; border-bottom:1px solid #2b3654; }
+tr:nth-child(even) td { background:rgba(255,255,255,.02); }
+td.type { color:var(--accent); font-family:monospace; }
+td.type.failure { color:var(--danger); }
+td.value, td.token { font-family:monospace; word-break:break-all; }
+</style>
+</head>
+<body>
+<h1><span>pii-hole</span> — query log</h1>
+<div class="cards" id="cards"></div>
+<table>
+<thead><tr><th>Time</th><th>Type</th><th>Value</th><th>Token</th><th>Lang</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+<script>
+async function refresh() {
+  const [stats, events] = await Promise.all([
+    fetch('/api/stats').then(r => r.json()),
+    fetch('/api/events?limit=100').then(r => r.json()),
+  ]);
+  const cards = [
+    {label: 'total masked', num: stats.total_events - stats.failures},
+    {label: 'detection failures', num: stats.failures, cls: 'failures'},
+  ];
+  for (const [type, n] of Object.entries(stats.by_type)) {
+    if (type !== 'DETECTION_FAILURE') cards.push({label: type, num: n});
+  }
+  document.getElementById('cards').innerHTML = cards.map(c =>
+    `<div class="card ${c.cls || ''}"><div class="num">${c.num}</div><div class="label">${c.label}</div></div>`
+  ).join('');
+  document.getElementById('rows').innerHTML = events.map(e => {
+    const failure = e.entity_type === 'DETECTION_FAILURE';
+    return `<tr><td>${e.ts.slice(0, 19).replace('T', ' ')}</td>
+      <td class="type ${failure ? 'failure' : ''}">${e.entity_type}</td>
+      <td class="value">${escapeHtml(e.value || '')}</td>
+      <td class="token">${e.token || ''}</td><td>${e.lang || ''}</td></tr>`;
+  }).join('');
+}
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

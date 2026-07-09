@@ -4,16 +4,19 @@ import asyncio
 import json
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from .audit import AuditLog
 from .config import Settings
 from .mapping import TokenVault
 from .payload import transform_request, transform_response
 from .stream import StreamDetokenizer
+
+DASHBOARD_DIR = Path(__file__).parent / "dashboard"
 
 HOP_HEADERS = {
     "host",
@@ -124,6 +127,18 @@ def create_app(
     @app.get("/health")
     async def health():
         return {"status": "ok", "detector_ready": app.state.detector is not None}
+
+    @app.get("/dashboard")
+    async def dashboard():
+        return FileResponse(DASHBOARD_DIR / "index.html")
+
+    @app.get("/api/stats")
+    async def api_stats():
+        return await audit.stats()
+
+    @app.get("/api/events")
+    async def api_events(limit: int = 50, offset: int = 0):
+        return await audit.recent(limit=min(limit, 200), offset=offset)
 
     @app.post("/v1/messages")
     async def messages(request: Request):
