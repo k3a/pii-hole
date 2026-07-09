@@ -59,6 +59,37 @@ def test_clean_text_passes_through(detector):
     assert detections == []
 
 
+def test_repeated_text_is_served_from_cache_without_reanalysis(detector, monkeypatch):
+    vault = TokenVault()
+    text = "Relance jean.dupont@example.com pour le devis."
+    first, first_detections = detector.anonymize(text, vault)
+    calls = []
+    original = detector._analyzer.analyze
+
+    def counting_analyze(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(detector._analyzer, "analyze", counting_analyze)
+    second, second_detections = detector.anonymize(text, vault)
+    assert calls == []
+    assert second == first
+    assert second_detections == first_detections
+
+
+def test_cached_text_replays_tokens_through_the_live_vault(detector):
+    text = "Note pour marie.durand@example.net uniquement."
+    vault_a = TokenVault()
+    out_a, detections_a = detector.anonymize(text, vault_a)
+    vault_b = TokenVault()
+    vault_b.tokenize("autre@example.org", "EMAIL_ADDRESS")
+    out_b, detections_b = detector.anonymize(text, vault_b)
+    assert detections_a[0].token == "[EMAIL_1]"
+    assert detections_b[0].token == "[EMAIL_2]"
+    assert "[EMAIL_2]" in out_b
+    assert vault_b.resolve("[EMAIL_2]") == "marie.durand@example.net"
+
+
 def test_merge_overlaps_unions_span_and_keeps_highest_scoring_type():
     weak = RecognizerResult(entity_type="PERSON", start=5, end=11, score=0.4)
     strong = RecognizerResult(entity_type="PERSON", start=0, end=19, score=0.9)

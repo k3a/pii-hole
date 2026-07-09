@@ -77,7 +77,10 @@ cible = poste individuel ou petite équipe derrière une instance.
   (`eyJ*.eyJ*.*`), URL avec credentials, patterns type `password=`.
 - Périmètre anonymisé dans le body : blocs texte de `messages[].content`
   (y compris `tool_result`), et `system`.
-- Timeout de détection : 2 s par requête (déclenche le mode panne).
+- Timeout de détection : `PIIHOLE_DETECTION_TIMEOUT` (2 s par défaut) par requête
+  (déclenche le mode panne).
+- Cache d'analyse en mémoire par texte exact : les spans détectés sont mémorisés
+  et rejoués via le vault courant, un historique déjà vu ne repasse pas dans le NER.
 
 ### mapping.py — jetons déterministes
 
@@ -139,6 +142,7 @@ cible = poste individuel ou petite équipe derrière une instance.
 | `PIIHOLE_DB_PATH` | `./piihole.db` | journal d'audit |
 | `PIIHOLE_RETENTION_DAYS` | `30` | purge du journal |
 | `PIIHOLE_LANGUAGES` | `fr,en` | analyzers chargés |
+| `PIIHOLE_DETECTION_TIMEOUT` | `2.0` | timeout de détection (secondes) avant mode panne |
 
 ## Tests (pytest, upstream mocké avec respx)
 

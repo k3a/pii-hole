@@ -33,4 +33,7 @@ class Settings:
             ),
             model_fr=os.getenv("PIIHOLE_MODEL_FR", cls.model_fr),
             model_en=os.getenv("PIIHOLE_MODEL_EN", cls.model_en),
+            detection_timeout=float(
+                os.getenv("PIIHOLE_DETECTION_TIMEOUT", str(cls.detection_timeout))
+            ),
         )

@@ -106,6 +106,30 @@ def test_fail_open_forwards_in_clear_with_header(app_settings):
 
 
 @respx.mock
+def test_fail_open_bypass_emits_stderr_warning(app_settings, caplog):
+    import logging
+
+    respx.post(UPSTREAM).mock(return_value=upstream_reply("ok"))
+    app = create_app(app_settings, detector=FailingDetector())
+    with TestClient(app) as client, caplog.at_level(logging.WARNING, logger="piihole"):
+        client.post(
+            "/v1/messages",
+            json={
+                "model": "claude-sonnet-5",
+                "messages": [
+                    {"role": "user", "content": "mail: jean.dupont@example.com"}
+                ],
+            },
+            headers={"x-api-key": "sk-secret-key"},
+        )
+    warnings = [r for r in caplog.records if r.name == "piihole"]
+    assert len(warnings) == 1
+    assert "RuntimeError" in warnings[0].getMessage()
+    assert "jean.dupont@example.com" not in warnings[0].getMessage()
+    assert "sk-secret-key" not in warnings[0].getMessage()
+
+
+@respx.mock
 def test_strict_mode_returns_503(app_settings):
     from dataclasses import replace
 

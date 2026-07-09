@@ -72,8 +72,23 @@ class Detector:
                 )
             )
         self._languages = settings.languages
+        self._span_cache: dict[str, list[tuple[MergedSpan, str]]] = {}
 
     def anonymize(self, text: str, vault: TokenVault) -> tuple[str, list[Detection]]:
+        spans = self._span_cache.get(text)
+        if spans is None:
+            spans = self._detect(text)
+            self._span_cache[text] = spans
+        detections: list[Detection] = []
+        out = text
+        for span, lang in sorted(spans, key=lambda item: item[0].start, reverse=True):
+            value = text[span.start : span.end]
+            token = vault.tokenize(value, span.entity_type)
+            out = out[: span.start] + token + out[span.end :]
+            detections.append(Detection(value, token, span.entity_type, lang))
+        return out, detections
+
+    def _detect(self, text: str) -> list[tuple[MergedSpan, str]]:
         candidates = []
         for lang in self._languages:
             for result in self._analyzer.analyze(
@@ -82,15 +97,7 @@ class Detector:
                 entities=PRESIDIO_ENTITIES + ["SECRET"],
             ):
                 candidates.append((result, lang))
-        kept = self._merge_overlaps(candidates)
-        detections: list[Detection] = []
-        out = text
-        for result, lang in sorted(kept, key=lambda item: item[0].start, reverse=True):
-            value = text[result.start : result.end]
-            token = vault.tokenize(value, result.entity_type)
-            out = out[: result.start] + token + out[result.end :]
-            detections.append(Detection(value, token, result.entity_type, lang))
-        return out, detections
+        return self._merge_overlaps(candidates)
 
     @staticmethod
     def _merge_overlaps(

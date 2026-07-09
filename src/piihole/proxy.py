@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,6 +16,8 @@ from .config import Settings
 from .mapping import TokenVault
 from .payload import transform_request, transform_response
 from .stream import StreamDetokenizer
+
+logger = logging.getLogger("piihole")
 
 DASHBOARD_DIR = Path(__file__).parent / "dashboard"
 
@@ -162,6 +165,11 @@ def create_app(
                     },
                 )
             await audit.record_failure(request_id, repr(exc))
+            logger.warning(
+                "PII detection failed (%s), forwarding request %s upstream in clear",
+                type(exc).__name__,
+                request_id,
+            )
             payload, detections, bypassed = body, [], True
         for d in detections:
             await audit.record(

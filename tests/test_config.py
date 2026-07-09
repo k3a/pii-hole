@@ -20,9 +20,16 @@ def test_from_env(monkeypatch):
     monkeypatch.setenv("PIIHOLE_STRICT", "1")
     monkeypatch.setenv("PIIHOLE_LANGUAGES", "en")
     monkeypatch.setenv("PIIHOLE_RETENTION_DAYS", "7")
+    monkeypatch.setenv("PIIHOLE_DETECTION_TIMEOUT", "5.5")
     s = Settings.from_env()
     assert s.upstream == "https://example.test"
     assert s.port == 9000
     assert s.strict is True
     assert s.languages == ("en",)
     assert s.retention_days == 7
+    assert s.detection_timeout == 5.5
+
+
+def test_detection_timeout_defaults_without_env(monkeypatch):
+    monkeypatch.delenv("PIIHOLE_DETECTION_TIMEOUT", raising=False)
+    assert Settings.from_env().detection_timeout == 2.0
