@@ -39,6 +39,19 @@ async def test_stats_and_failures(tmp_path):
     await log.close()
 
 
+async def test_stats_ignores_response_direction_restorations(tmp_path):
+    log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
+    await log.open()
+    await log.record("r1", "EMAIL_ADDRESS", "a@b.fr", "[EMAIL_1]", "fr", "request")
+    await log.record("r1", "EMAIL_ADDRESS", "a@b.fr", "[EMAIL_1]", None, "response")
+    s = await log.stats()
+    assert s["total_events"] == 1
+    assert s["by_type"] == {"EMAIL_ADDRESS": 1}
+    rows = await log.recent()
+    assert {row["direction"] for row in rows} == {"request", "response"}
+    await log.close()
+
+
 async def test_purge_removes_old_rows(tmp_path):
     log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
     await log.open()

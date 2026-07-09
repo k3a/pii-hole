@@ -74,7 +74,13 @@ class AuditLog:
         return cursor.rowcount
 
     async def stats(self) -> dict:
-        total = (await (await self._db.execute("SELECT COUNT(*) FROM events")).fetchone())[0]
+        total = (
+            await (
+                await self._db.execute(
+                    "SELECT COUNT(*) FROM events WHERE direction = 'request'"
+                )
+            ).fetchone()
+        )[0]
         failures = (
             await (
                 await self._db.execute(
@@ -84,7 +90,8 @@ class AuditLog:
         )[0]
         by_type: dict[str, int] = {}
         async with self._db.execute(
-            "SELECT entity_type, COUNT(*) AS n FROM events GROUP BY entity_type"
+            "SELECT entity_type, COUNT(*) AS n FROM events"
+            " WHERE direction = 'request' GROUP BY entity_type"
         ) as cursor:
             async for row in cursor:
                 by_type[row["entity_type"]] = row["n"]
