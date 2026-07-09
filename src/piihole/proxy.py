@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 
 from .audit import AuditLog
 from .config import Settings
 from .mapping import TokenVault
+from .payload import transform_request, transform_response
 
 HOP_HEADERS = {
     "host",
@@ -69,6 +72,44 @@ def create_app(
     async def health():
         return {"status": "ok", "detector_ready": app.state.detector is not None}
 
+    @app.post("/v1/messages")
+    async def messages(request: Request):
+        request_id = uuid.uuid4().hex
+        body = await request.json()
+        bypassed = False
+        try:
+            payload, detections = await asyncio.wait_for(
+                asyncio.to_thread(anonymize_body, app.state.detector, vault, body),
+                timeout=settings.detection_timeout,
+            )
+        except Exception as exc:
+            if settings.strict:
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "error": {
+                            "type": "piihole_detection_error",
+                            "message": f"PII detection failed: {exc!r}",
+                        }
+                    },
+                )
+            await audit.record_failure(request_id, repr(exc))
+            payload, detections, bypassed = body, [], True
+        for d in detections:
+            await audit.record(
+                request_id, d.entity_type, d.value, d.token, d.lang, "request"
+            )
+        extra_headers = {"X-Piihole-Bypassed": "true"} if bypassed else {}
+        upstream = await app.state.client.post(
+            "/v1/messages", json=payload, headers=forward_headers(request)
+        )
+        data = upstream.json()
+        if upstream.status_code == 200:
+            data = transform_response(data, vault.detokenize)
+        return JSONResponse(
+            status_code=upstream.status_code, content=data, headers=extra_headers
+        )
+
     @app.api_route(
         "/{path:path}",
         methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
@@ -98,3 +139,14 @@ def forward_headers(request: Request) -> dict[str, str]:
     return {
         k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS
     }
+
+
+def anonymize_body(detector, vault: TokenVault, body: dict):
+    detections = []
+
+    def transform(text: str) -> str:
+        out, found = detector.anonymize(text, vault)
+        detections.extend(found)
+        return out
+
+    return transform_request(body, transform), detections

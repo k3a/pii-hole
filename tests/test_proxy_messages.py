@@ -1,0 +1,134 @@
+import json
+
+import httpx
+import respx
+from fastapi.testclient import TestClient
+
+from piihole.proxy import create_app
+
+from conftest import FailingDetector, FakeDetector
+
+UPSTREAM = "https://api.anthropic.com/v1/messages"
+
+
+def upstream_reply(token_text: str) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "text", "text": token_text}],
+        },
+    )
+
+
+@respx.mock
+def test_anonymizes_request_and_detokenizes_response(app_settings):
+    route = respx.post(UPSTREAM).mock(
+        return_value=upstream_reply("Je réponds à [EMAIL_1] au sujet de [PERSON_1].")
+    )
+    app = create_app(app_settings, detector=FakeDetector())
+    with TestClient(app) as client:
+        resp = client.post(
+            "/v1/messages",
+            json={
+                "model": "claude-sonnet-5",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": "Écris à jean.dupont@example.com de la part de Jean Dupont",
+                    }
+                ],
+            },
+            headers={"x-api-key": "sk-test"},
+        )
+    sent = json.loads(route.calls.last.request.content)
+    assert "jean.dupont@example.com" not in json.dumps(sent)
+    assert "[EMAIL_1]" in sent["messages"][0]["content"]
+    body = resp.json()
+    assert body["content"][0]["text"] == (
+        "Je réponds à jean.dupont@example.com au sujet de Jean Dupont."
+    )
+    assert "X-Piihole-Bypassed" not in resp.headers
+
+
+@respx.mock
+def test_audit_records_masked_values(app_settings):
+    respx.post(UPSTREAM).mock(return_value=upstream_reply("ok"))
+    app = create_app(app_settings, detector=FakeDetector())
+    with TestClient(app) as client:
+        client.post(
+            "/v1/messages",
+            json={
+                "model": "claude-sonnet-5",
+                "messages": [
+                    {"role": "user", "content": "mail: jean.dupont@example.com"}
+                ],
+            },
+        )
+    import asyncio
+
+    from piihole.audit import AuditLog
+
+    async def read():
+        log = AuditLog(app_settings.db_path, 30)
+        await log.open()
+        rows = await log.recent()
+        await log.close()
+        return rows
+
+    rows = asyncio.run(read())
+    assert len(rows) == 1
+    assert rows[0]["value"] == "jean.dupont@example.com"
+    assert rows[0]["token"] == "[EMAIL_1]"
+    assert rows[0]["direction"] == "request"
+
+
+@respx.mock
+def test_fail_open_forwards_in_clear_with_header(app_settings):
+    route = respx.post(UPSTREAM).mock(return_value=upstream_reply("ok"))
+    app = create_app(app_settings, detector=FailingDetector())
+    with TestClient(app) as client:
+        resp = client.post(
+            "/v1/messages",
+            json={
+                "model": "claude-sonnet-5",
+                "messages": [
+                    {"role": "user", "content": "mail: jean.dupont@example.com"}
+                ],
+            },
+        )
+    assert resp.status_code == 200
+    assert resp.headers["X-Piihole-Bypassed"] == "true"
+    sent = json.loads(route.calls.last.request.content)
+    assert "jean.dupont@example.com" in sent["messages"][0]["content"]
+
+
+@respx.mock
+def test_strict_mode_returns_503(app_settings):
+    from dataclasses import replace
+
+    respx.post(UPSTREAM).mock(return_value=upstream_reply("ok"))
+    app = create_app(replace(app_settings, strict=True), detector=FailingDetector())
+    with TestClient(app) as client:
+        resp = client.post(
+            "/v1/messages",
+            json={"model": "claude-sonnet-5", "messages": [{"role": "user", "content": "x"}]},
+        )
+    assert resp.status_code == 503
+    assert resp.json()["error"]["type"] == "piihole_detection_error"
+
+
+@respx.mock
+def test_upstream_error_is_relayed(app_settings):
+    respx.post(UPSTREAM).mock(
+        return_value=httpx.Response(529, json={"error": {"type": "overloaded_error"}})
+    )
+    app = create_app(app_settings, detector=FakeDetector())
+    with TestClient(app) as client:
+        resp = client.post(
+            "/v1/messages",
+            json={"model": "claude-sonnet-5", "messages": [{"role": "user", "content": "x"}]},
+        )
+    assert resp.status_code == 529
