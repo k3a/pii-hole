@@ -31,4 +31,7 @@ class FailingDetector:
 
 @pytest.fixture
 def app_settings(tmp_path) -> Settings:
-    return Settings(db_path=str(tmp_path / "audit.db"))
+    return Settings(
+        db_path=str(tmp_path / "audit.db"),
+        allowed_hosts=("localhost", "127.0.0.1", "[::1]", "testserver"),
+    )

@@ -10,6 +10,7 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .audit import AuditLog
 from .config import Settings
@@ -122,6 +123,10 @@ def create_app(
         await audit.close()
 
     app = FastAPI(lifespan=lifespan)
+    app.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=list(dict.fromkeys([*settings.allowed_hosts, settings.host])),
+    )
     app.state.settings = settings
     app.state.vault = vault
     app.state.audit = audit

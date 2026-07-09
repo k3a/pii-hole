@@ -16,6 +16,7 @@ class Settings:
     model_fr: str = "fr_core_news_lg"
     model_en: str = "en_core_web_lg"
     detection_timeout: float = 2.0
+    allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1", "[::1]")
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -35,5 +36,12 @@ class Settings:
             model_en=os.getenv("PIIHOLE_MODEL_EN", cls.model_en),
             detection_timeout=float(
                 os.getenv("PIIHOLE_DETECTION_TIMEOUT", str(cls.detection_timeout))
+            ),
+            allowed_hosts=tuple(
+                host.strip()
+                for host in os.getenv(
+                    "PIIHOLE_ALLOWED_HOSTS", ",".join(cls.allowed_hosts)
+                ).split(",")
+                if host.strip()
             ),
         )

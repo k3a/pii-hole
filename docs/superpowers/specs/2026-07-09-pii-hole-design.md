@@ -146,6 +146,7 @@ cible = poste individuel ou petite équipe derrière une instance.
 | `PIIHOLE_RETENTION_DAYS` | `30` | purge du journal |
 | `PIIHOLE_LANGUAGES` | `fr,en` | analyzers chargés |
 | `PIIHOLE_DETECTION_TIMEOUT` | `2.0` | timeout de détection (secondes) avant mode panne |
+| `PIIHOLE_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | headers Host acceptés (+ `PIIHOLE_HOST`), garde anti DNS-rebinding |
 
 ## Tests (pytest, upstream mocké avec respx)
 
