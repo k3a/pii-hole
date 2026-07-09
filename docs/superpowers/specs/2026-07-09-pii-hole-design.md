@@ -58,9 +58,12 @@ cible = poste individuel ou petite équipe derrière une instance.
 ### proxy.py — routes et forwarding
 
 - Écoute sur `127.0.0.1:8055` (host/port configurables).
-- `POST /v1/messages` : seul chemin filtré (anonymisation aller, dé-tokenisation
+- `POST /v1/messages` : chemin filtré (anonymisation aller, dé-tokenisation
   retour, streaming et non-streaming).
-- Tout autre chemin `/v1/*` : pass-through transparent (`count_tokens`, etc.).
+- `POST /v1/messages/count_tokens` : même anonymisation aller (audit,
+  fail-open/strict, timeout) ; la réponse (comptes de tokens) est relayée telle
+  quelle, sans dé-tokenisation.
+- Tout autre chemin `/v1/*` : pass-through transparent.
 - `GET /dashboard` + `GET /api/stats`, `GET /api/events` : consultation locale.
 - `GET /health` : liveness (modèles chargés ou non).
 - Headers forwardés tels quels, `x-api-key` jamais stocké ni loggé.

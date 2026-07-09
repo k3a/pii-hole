@@ -143,9 +143,7 @@ def create_app(
     async def api_events(limit: int = 50, offset: int = 0):
         return await audit.recent(limit=min(limit, 200), offset=offset)
 
-    @app.post("/v1/messages")
-    async def messages(request: Request):
-        request_id = uuid.uuid4().hex
+    async def anonymize_incoming(request: Request, request_id: str):
         body = await request.json()
         bypassed = False
         try:
@@ -155,7 +153,7 @@ def create_app(
             )
         except Exception as exc:
             if settings.strict:
-                return JSONResponse(
+                return None, None, JSONResponse(
                     status_code=503,
                     content={
                         "error": {
@@ -176,6 +174,38 @@ def create_app(
                 request_id, d.entity_type, d.value, d.token, d.lang, "request"
             )
         extra_headers = {"X-Piihole-Bypassed": "true"} if bypassed else {}
+        return payload, extra_headers, None
+
+    @app.post("/v1/messages/count_tokens")
+    async def count_tokens(request: Request):
+        request_id = uuid.uuid4().hex
+        payload, extra_headers, error = await anonymize_incoming(request, request_id)
+        if error is not None:
+            return error
+        upstream = await app.state.client.post(
+            "/v1/messages/count_tokens",
+            json=payload,
+            headers=forward_headers(request),
+        )
+        return Response(
+            content=upstream.content,
+            status_code=upstream.status_code,
+            headers={
+                **{
+                    k: v
+                    for k, v in upstream.headers.items()
+                    if k.lower() not in RESPONSE_SKIP_HEADERS
+                },
+                **extra_headers,
+            },
+        )
+
+    @app.post("/v1/messages")
+    async def messages(request: Request):
+        request_id = uuid.uuid4().hex
+        payload, extra_headers, error = await anonymize_incoming(request, request_id)
+        if error is not None:
+            return error
         if payload.get("stream") is True:
             req = app.state.client.build_request(
                 "POST", "/v1/messages", json=payload, headers=forward_headers(request)

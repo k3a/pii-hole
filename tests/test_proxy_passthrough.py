@@ -18,18 +18,18 @@ def test_health(app_settings):
 
 @respx.mock
 def test_passthrough_forwards_other_routes(app_settings):
-    route = respx.post("https://api.anthropic.com/v1/messages/count_tokens").mock(
-        return_value=httpx.Response(200, json={"input_tokens": 42})
+    route = respx.post("https://api.anthropic.com/v1/models/refresh").mock(
+        return_value=httpx.Response(200, json={"ok": True})
     )
     app = create_app(app_settings, detector=FakeDetector())
     with TestClient(app) as client:
         resp = client.post(
-            "/v1/messages/count_tokens",
-            json={"model": "claude-sonnet-5", "messages": []},
+            "/v1/models/refresh",
+            json={"reason": "test"},
             headers={"x-api-key": "sk-test"},
         )
     assert resp.status_code == 200
-    assert resp.json() == {"input_tokens": 42}
+    assert resp.json() == {"ok": True}
     assert route.calls.last.request.headers["x-api-key"] == "sk-test"
 
 
