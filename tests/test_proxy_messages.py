@@ -86,6 +86,48 @@ def test_audit_records_masked_values(app_settings):
 
 
 @respx.mock
+def test_audit_records_response_restorations(app_settings):
+    respx.post(UPSTREAM).mock(
+        return_value=upstream_reply("Réponse à [EMAIL_1] pour [PERSON_1].")
+    )
+    app = create_app(app_settings, detector=FakeDetector())
+    with TestClient(app) as client:
+        client.post(
+            "/v1/messages",
+            json={
+                "model": "claude-sonnet-5",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": "Écris à jean.dupont@example.com pour Jean Dupont",
+                    }
+                ],
+            },
+        )
+    rows = read_audit(app_settings)
+    responses = [r for r in rows if r["direction"] == "response"]
+    assert {(r["entity_type"], r["value"], r["token"]) for r in responses} == {
+        ("EMAIL_ADDRESS", "jean.dupont@example.com", "[EMAIL_1]"),
+        ("PERSON", "Jean Dupont", "[PERSON_1]"),
+    }
+
+
+def read_audit(app_settings):
+    import asyncio
+
+    from piihole.audit import AuditLog
+
+    async def read():
+        log = AuditLog(app_settings.db_path, 30)
+        await log.open()
+        rows = await log.recent()
+        await log.close()
+        return rows
+
+    return asyncio.run(read())
+
+
+@respx.mock
 def test_fail_open_forwards_in_clear_with_header(app_settings):
     route = respx.post(UPSTREAM).mock(return_value=upstream_reply("ok"))
     app = create_app(app_settings, detector=FailingDetector())

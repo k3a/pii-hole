@@ -26,6 +26,25 @@ def test_resolve_and_detokenize():
     )
 
 
+def test_entity_type_is_tracked_per_token():
+    vault = TokenVault()
+    token = vault.tokenize("jean.dupont@example.com", "EMAIL_ADDRESS")
+    assert vault.entity_type(token) == "EMAIL_ADDRESS"
+    assert vault.entity_type("[EMAIL_99]") is None
+
+
+def test_detokenize_reports_each_restoration():
+    vault = TokenVault()
+    token = vault.tokenize("Jean Dupont", "PERSON")
+    hits = []
+    out = vault.detokenize(
+        f"salut {token} et {token}, pas [PERSON_99]",
+        lambda t, v: hits.append((t, v)),
+    )
+    assert out == "salut Jean Dupont et Jean Dupont, pas [PERSON_99]"
+    assert hits == [(token, "Jean Dupont"), (token, "Jean Dupont")]
+
+
 def test_token_re_matches_all_labels():
     for label in ("PERSON", "EMAIL", "PHONE", "IP", "IBAN", "CARD", "SECRET"):
         assert TOKEN_RE.fullmatch(f"[{label}_12]")

@@ -47,8 +47,9 @@ DELTA_FIELDS = {
 
 
 class SseTransformer:
-    def __init__(self, vault: TokenVault) -> None:
+    def __init__(self, vault: TokenVault, on_restore=None) -> None:
         self._vault = vault
+        self._on_restore = on_restore
         self._detoks: dict[int, tuple[str, StreamDetokenizer]] = {}
         self._lines: list[str] = []
 
@@ -69,7 +70,7 @@ class SseTransformer:
                 if delta_type == "input_json_delta"
                 else self._vault
             )
-            entry = (delta_type, StreamDetokenizer(source))
+            entry = (delta_type, StreamDetokenizer(source, self._on_restore))
             self._detoks[index] = entry
         return entry[1]
 
@@ -211,6 +212,20 @@ def create_app(
         extra_headers = {"X-Piihole-Bypassed": "true"} if bypassed else {}
         return payload, extra_headers, None
 
+    async def record_restorations(
+        request_id: str, restored: list[tuple[str, str]]
+    ) -> None:
+        for token, value in restored:
+            await audit.record(
+                request_id,
+                vault.entity_type(token) or "UNKNOWN",
+                value,
+                token,
+                None,
+                "response",
+            )
+        restored.clear()
+
     @app.post("/v1/messages/count_tokens")
     async def count_tokens(request: Request):
         request_id = uuid.uuid4().hex
@@ -255,15 +270,20 @@ def create_app(
                     media_type=upstream.headers.get("content-type"),
                     headers=extra_headers,
                 )
-            transformer = SseTransformer(vault)
+            restored: list[tuple[str, str]] = []
+            transformer = SseTransformer(
+                vault, on_restore=lambda token, value: restored.append((token, value))
+            )
 
             async def stream():
                 try:
                     async for line in upstream.aiter_lines():
                         chunk = transformer.feed_line(line)
+                        await record_restorations(request_id, restored)
                         if chunk:
                             yield chunk
                     tail = transformer.flush()
+                    await record_restorations(request_id, restored)
                     if tail:
                         yield tail
                 finally:
@@ -279,7 +299,14 @@ def create_app(
             "/v1/messages", json=payload, headers=forward_headers(request)
         )
         if upstream.status_code == 200:
-            data = transform_response(upstream.json(), vault.detokenize)
+            restored: list[tuple[str, str]] = []
+            data = transform_response(
+                upstream.json(),
+                lambda text: vault.detokenize(
+                    text, lambda token, value: restored.append((token, value))
+                ),
+            )
+            await record_restorations(request_id, restored)
             return JSONResponse(status_code=200, content=data, headers=extra_headers)
         return Response(
             content=upstream.content,

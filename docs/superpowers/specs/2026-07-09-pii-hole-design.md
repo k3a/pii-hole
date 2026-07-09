@@ -114,7 +114,9 @@ cible = poste individuel ou petite équipe derrière une instance.
 
 - SQLite (`aiosqlite`), une ligne par anonymisation : `ts`, `request_id`,
   `entity_type`, `value` (valeur réelle), `token`, `lang`, `direction`
-  (`request` = valeur masquée à l'aller, `response` = jeton restauré au retour).
+  (`request` = valeur masquée à l'aller, `response` = jeton restauré au retour ;
+  une ligne par occurrence restaurée, `lang` nul côté `response`, journalisée au
+  fil de l'eau en streaming).
 - Événements spéciaux : `DETECTION_FAILURE` (mode panne), `PURGE`.
 - Fichier créé `chmod 600`, chemin configurable, monté en volume Docker
   (jamais dans l'image). Le README avertit que ce fichier est lui-même sensible.

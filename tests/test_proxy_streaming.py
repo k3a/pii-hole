@@ -177,6 +177,28 @@ def collect_delta_field(raw: str, field: str) -> str:
 
 
 @respx.mock
+def test_streaming_records_response_restorations(app_settings):
+    prime_vault_then_stream(app_settings, STREAM_BODY)
+    import asyncio
+
+    from piihole.audit import AuditLog
+
+    async def read():
+        log = AuditLog(app_settings.db_path, 30)
+        await log.open()
+        rows = await log.recent()
+        await log.close()
+        return rows
+
+    rows = asyncio.run(read())
+    responses = [r for r in rows if r["direction"] == "response"]
+    assert {(r["entity_type"], r["value"], r["token"]) for r in responses} == {
+        ("EMAIL_ADDRESS", "jean.dupont@example.com", "[EMAIL_1]"),
+        ("PERSON", "Jean Dupont", "[PERSON_1]"),
+    }
+
+
+@respx.mock
 def test_streaming_detokenizes_input_json_delta_split_across_chunks(app_settings):
     body = sse(
         [

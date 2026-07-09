@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 
-from .mapping import TOKEN_RE, TokenVault
+from .mapping import TOKEN_RE, OnRestore, TokenVault
 
 MAX_TOKEN_LEN = 24
 _PARTIAL_RE = re.compile(r"\[[A-Z]{0,6}(?:_\d{0,10})?$")
@@ -13,23 +13,31 @@ class JsonFragmentVault:
     def __init__(self, vault: TokenVault) -> None:
         self._vault = vault
 
-    def detokenize(self, text: str) -> str:
+    def detokenize(self, text: str, on_restore: OnRestore | None = None) -> str:
         def replace(match: re.Match[str]) -> str:
-            value = self._vault.resolve(match.group(0))
+            token = match.group(0)
+            value = self._vault.resolve(token)
             if value is None:
-                return match.group(0)
+                return token
+            if on_restore is not None:
+                on_restore(token, value)
             return json.dumps(value)[1:-1]
 
         return TOKEN_RE.sub(replace, text)
 
 
 class StreamDetokenizer:
-    def __init__(self, vault: TokenVault | JsonFragmentVault) -> None:
+    def __init__(
+        self,
+        vault: TokenVault | JsonFragmentVault,
+        on_restore: OnRestore | None = None,
+    ) -> None:
         self._vault = vault
+        self._on_restore = on_restore
         self._pending = ""
 
     def feed(self, text: str) -> str:
-        buf = self._vault.detokenize(self._pending + text)
+        buf = self._vault.detokenize(self._pending + text, self._on_restore)
         start = buf.rfind("[")
         if start != -1:
             candidate = buf[start:]

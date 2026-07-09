@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from collections.abc import Callable
 from threading import Lock
+
+OnRestore = Callable[[str, str], None]
 
 ENTITY_LABELS: dict[str, str] = {
     "PERSON": "PERSON",
@@ -21,6 +24,7 @@ class TokenVault:
     def __init__(self) -> None:
         self._by_value: dict[str, str] = {}
         self._by_token: dict[str, str] = {}
+        self._entity_by_token: dict[str, str] = {}
         self._counters: dict[str, int] = defaultdict(int)
         self._lock = Lock()
 
@@ -33,10 +37,23 @@ class TokenVault:
                 token = f"[{label}_{self._counters[label]}]"
                 self._by_value[value] = token
                 self._by_token[token] = value
+                self._entity_by_token[token] = entity_type
             return token
 
     def resolve(self, token: str) -> str | None:
         return self._by_token.get(token)
 
-    def detokenize(self, text: str) -> str:
-        return TOKEN_RE.sub(lambda m: self._by_token.get(m.group(0), m.group(0)), text)
+    def entity_type(self, token: str) -> str | None:
+        return self._entity_by_token.get(token)
+
+    def detokenize(self, text: str, on_restore: OnRestore | None = None) -> str:
+        def replace(match: re.Match[str]) -> str:
+            token = match.group(0)
+            value = self._by_token.get(token)
+            if value is None:
+                return token
+            if on_restore is not None:
+                on_restore(token, value)
+            return value
+
+        return TOKEN_RE.sub(replace, text)
