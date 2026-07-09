@@ -52,6 +52,24 @@ def collect_text_deltas(raw: str) -> str:
     return text
 
 
+def parse_sse(raw: str) -> list[tuple[str | None, dict]]:
+    events = []
+    for chunk in raw.split("\n\n"):
+        lines = [l for l in chunk.split("\n") if l]
+        if not lines:
+            continue
+        name = None
+        payload = None
+        for line in lines:
+            if line.startswith("event: "):
+                name = line[7:]
+            elif line.startswith("data: "):
+                payload = json.loads(line[6:])
+        if payload is not None:
+            events.append((name, payload))
+    return events
+
+
 @respx.mock
 def test_streaming_detokenizes_across_chunks(app_settings):
     def upstream_side_effect(request: httpx.Request) -> httpx.Response:
@@ -127,3 +145,21 @@ def test_streaming_flushes_pending_before_block_stop(app_settings):
         )
     assert collect_text_deltas(resp.text) == "fin [PERS"
     assert "content_block_stop" in resp.text
+
+    events = parse_sse(resp.text)
+    stop_index = next(
+        i for i, (_, payload) in enumerate(events) if payload.get("type") == "content_block_stop"
+    )
+    stop_name, _ = events[stop_index]
+    assert stop_name == "content_block_stop"
+
+    delta_texts = [
+        payload["delta"]["text"]
+        for name, payload in events[:stop_index]
+        if payload.get("type") == "content_block_delta"
+    ]
+    assert "".join(delta_texts) == "fin [PERS"
+
+    for name, payload in events:
+        if name is not None:
+            assert name == payload.get("type")

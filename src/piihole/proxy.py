@@ -32,33 +32,55 @@ RESPONSE_SKIP_HEADERS = {
 }
 
 
-def transform_sse_line(line: str, detok: StreamDetokenizer) -> str:
-    if not line.startswith("data: "):
-        return line + "\n"
-    try:
-        payload = json.loads(line[6:])
-    except json.JSONDecodeError:
-        return line + "\n"
-    prefix = ""
-    if (
-        payload.get("type") == "content_block_delta"
-        and payload.get("delta", {}).get("type") == "text_delta"
-    ):
-        payload["delta"]["text"] = detok.feed(payload["delta"]["text"])
-    elif payload.get("type") == "content_block_stop":
-        rest = detok.flush()
-        if rest:
-            synthetic = {
-                "type": "content_block_delta",
-                "index": payload.get("index", 0),
-                "delta": {"type": "text_delta", "text": rest},
-            }
-            prefix = (
-                "event: content_block_delta\ndata: "
-                + json.dumps(synthetic)
-                + "\n\n"
-            )
-    return prefix + "data: " + json.dumps(payload) + "\n"
+class SseTransformer:
+    def __init__(self, detok: StreamDetokenizer) -> None:
+        self._detok = detok
+        self._lines: list[str] = []
+
+    def feed_line(self, line: str) -> str:
+        if line != "":
+            self._lines.append(line)
+            return ""
+        return self._emit()
+
+    def flush(self) -> str:
+        return self._emit() if self._lines else ""
+
+    def _emit(self) -> str:
+        block, self._lines = self._lines, []
+        if not block:
+            return "\n"
+        prefix = ""
+        out = []
+        for line in block:
+            if not line.startswith("data: "):
+                out.append(line)
+                continue
+            try:
+                payload = json.loads(line[6:])
+            except json.JSONDecodeError:
+                out.append(line)
+                continue
+            if (
+                payload.get("type") == "content_block_delta"
+                and payload.get("delta", {}).get("type") == "text_delta"
+            ):
+                payload["delta"]["text"] = self._detok.feed(payload["delta"]["text"])
+            elif payload.get("type") == "content_block_stop":
+                rest = self._detok.flush()
+                if rest:
+                    synthetic = {
+                        "type": "content_block_delta",
+                        "index": payload.get("index", 0),
+                        "delta": {"type": "text_delta", "text": rest},
+                    }
+                    prefix = (
+                        "event: content_block_delta\ndata: "
+                        + json.dumps(synthetic)
+                        + "\n\n"
+                    )
+            out.append("data: " + json.dumps(payload))
+        return prefix + "\n".join(out) + "\n\n"
 
 
 def create_app(
@@ -146,11 +168,17 @@ def create_app(
                     headers=extra_headers,
                 )
             detok = StreamDetokenizer(vault)
+            transformer = SseTransformer(detok)
 
             async def stream():
                 try:
                     async for line in upstream.aiter_lines():
-                        yield transform_sse_line(line, detok)
+                        chunk = transformer.feed_line(line)
+                        if chunk:
+                            yield chunk
+                    tail = transformer.flush()
+                    if tail:
+                        yield tail
                 finally:
                     await upstream.aclose()
 
