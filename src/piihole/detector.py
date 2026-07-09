@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer
+from presidio_analyzer.nlp_engine import NlpEngineProvider
+
+from .config import Settings
+from .mapping import TokenVault
+
+PRESIDIO_ENTITIES = [
+    "PERSON",
+    "EMAIL_ADDRESS",
+    "PHONE_NUMBER",
+    "IP_ADDRESS",
+    "IBAN_CODE",
+    "CREDIT_CARD",
+]
+
+SECRET_PATTERNS = [
+    Pattern("api-key-sk", r"\bsk-[A-Za-z0-9_\-]{16,}\b", 0.9),
+    Pattern(
+        "github-token",
+        r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b",
+        0.9,
+    ),
+    Pattern("aws-access-key", r"\bAKIA[0-9A-Z]{16}\b", 0.9),
+    Pattern("jwt", r"\beyJ[A-Za-z0-9_\-]+\.eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\b", 0.9),
+    Pattern("password-assignment", r"(?i)\bpassword\s*[=:]\s*[^\s'\"]+", 0.8),
+]
+
+
+@dataclass(frozen=True)
+class Detection:
+    value: str
+    token: str
+    entity_type: str
+    lang: str
+
+
+class Detector:
+    def __init__(self, settings: Settings) -> None:
+        models = []
+        model_by_lang = {"fr": settings.model_fr, "en": settings.model_en}
+        for lang in settings.languages:
+            models.append({"lang_code": lang, "model_name": model_by_lang[lang]})
+        provider = NlpEngineProvider(
+            nlp_configuration={"nlp_engine_name": "spacy", "models": models}
+        )
+        self._analyzer = AnalyzerEngine(
+            nlp_engine=provider.create_engine(),
+            supported_languages=list(settings.languages),
+        )
+        for lang in settings.languages:
+            self._analyzer.registry.add_recognizer(
+                PatternRecognizer(
+                    supported_entity="SECRET",
+                    patterns=SECRET_PATTERNS,
+                    supported_language=lang,
+                )
+            )
+        self._languages = settings.languages
+
+    def anonymize(self, text: str, vault: TokenVault) -> tuple[str, list[Detection]]:
+        candidates = []
+        for lang in self._languages:
+            for result in self._analyzer.analyze(
+                text=text,
+                language=lang,
+                entities=PRESIDIO_ENTITIES + ["SECRET"],
+            ):
+                candidates.append((result, lang))
+        kept = self._merge_overlaps(candidates)
+        detections: list[Detection] = []
+        out = text
+        for result, lang in sorted(kept, key=lambda item: item[0].start, reverse=True):
+            value = text[result.start : result.end]
+            token = vault.tokenize(value, result.entity_type)
+            out = out[: result.start] + token + out[result.end :]
+            detections.append(Detection(value, token, result.entity_type, lang))
+        return out, detections
+
+    @staticmethod
+    def _merge_overlaps(candidates: list) -> list:
+        kept: list = []
+        for result, lang in sorted(
+            candidates, key=lambda item: item[0].score, reverse=True
+        ):
+            overlaps = any(
+                not (result.end <= other.start or result.start >= other.end)
+                for other, _ in kept
+            )
+            if not overlaps:
+                kept.append((result, lang))
+        return kept
