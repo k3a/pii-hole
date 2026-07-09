@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from .audit import AuditLog
 from .config import Settings
 from .mapping import TokenVault
 from .payload import transform_request, transform_response
+from .stream import StreamDetokenizer
 
 HOP_HEADERS = {
     "host",
@@ -28,6 +30,35 @@ RESPONSE_SKIP_HEADERS = {
     "content-length",
     "connection",
 }
+
+
+def transform_sse_line(line: str, detok: StreamDetokenizer) -> str:
+    if not line.startswith("data: "):
+        return line + "\n"
+    try:
+        payload = json.loads(line[6:])
+    except json.JSONDecodeError:
+        return line + "\n"
+    prefix = ""
+    if (
+        payload.get("type") == "content_block_delta"
+        and payload.get("delta", {}).get("type") == "text_delta"
+    ):
+        payload["delta"]["text"] = detok.feed(payload["delta"]["text"])
+    elif payload.get("type") == "content_block_stop":
+        rest = detok.flush()
+        if rest:
+            synthetic = {
+                "type": "content_block_delta",
+                "index": payload.get("index", 0),
+                "delta": {"type": "text_delta", "text": rest},
+            }
+            prefix = (
+                "event: content_block_delta\ndata: "
+                + json.dumps(synthetic)
+                + "\n\n"
+            )
+    return prefix + "data: " + json.dumps(payload) + "\n"
 
 
 def create_app(
@@ -100,6 +131,35 @@ def create_app(
                 request_id, d.entity_type, d.value, d.token, d.lang, "request"
             )
         extra_headers = {"X-Piihole-Bypassed": "true"} if bypassed else {}
+        if payload.get("stream") is True:
+            req = app.state.client.build_request(
+                "POST", "/v1/messages", json=payload, headers=forward_headers(request)
+            )
+            upstream = await app.state.client.send(req, stream=True)
+            if upstream.status_code != 200:
+                content = await upstream.aread()
+                await upstream.aclose()
+                return Response(
+                    content=content,
+                    status_code=upstream.status_code,
+                    media_type=upstream.headers.get("content-type"),
+                    headers=extra_headers,
+                )
+            detok = StreamDetokenizer(vault)
+
+            async def stream():
+                try:
+                    async for line in upstream.aiter_lines():
+                        yield transform_sse_line(line, detok)
+                finally:
+                    await upstream.aclose()
+
+            return StreamingResponse(
+                stream(),
+                status_code=200,
+                media_type=upstream.headers.get("content-type", "text/event-stream"),
+                headers=extra_headers,
+            )
         upstream = await app.state.client.post(
             "/v1/messages", json=payload, headers=forward_headers(request)
         )
