@@ -240,14 +240,7 @@ def create_app(
         return Response(
             content=upstream.content,
             status_code=upstream.status_code,
-            headers={
-                **{
-                    k: v
-                    for k, v in upstream.headers.items()
-                    if k.lower() not in RESPONSE_SKIP_HEADERS
-                },
-                **extra_headers,
-            },
+            headers=relay_headers(upstream, extra_headers),
         )
 
     @app.post("/v1/messages")
@@ -293,7 +286,7 @@ def create_app(
                 stream(),
                 status_code=200,
                 media_type=upstream.headers.get("content-type", "text/event-stream"),
-                headers=extra_headers,
+                headers=relay_headers(upstream, extra_headers),
             )
         upstream = await app.state.client.post(
             "/v1/messages", json=payload, headers=forward_headers(request)
@@ -307,7 +300,11 @@ def create_app(
                 ),
             )
             await record_restorations(request_id, restored)
-            return JSONResponse(status_code=200, content=data, headers=extra_headers)
+            return JSONResponse(
+                status_code=200,
+                content=data,
+                headers=relay_headers(upstream, extra_headers),
+            )
         return Response(
             content=upstream.content,
             status_code=upstream.status_code,
@@ -330,11 +327,7 @@ def create_app(
         return Response(
             content=upstream.content,
             status_code=upstream.status_code,
-            headers={
-                k: v
-                for k, v in upstream.headers.items()
-                if k.lower() not in RESPONSE_SKIP_HEADERS
-            },
+            headers=relay_headers(upstream),
         )
 
     return app
@@ -344,6 +337,18 @@ def forward_headers(request: Request) -> dict[str, str]:
     return {
         k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS
     }
+
+
+def relay_headers(
+    upstream: httpx.Response, extra: dict[str, str] | None = None
+) -> dict[str, str]:
+    headers = {
+        k: v
+        for k, v in upstream.headers.items()
+        if k.lower() not in RESPONSE_SKIP_HEADERS
+    }
+    headers.update(extra or {})
+    return headers
 
 
 def anonymize_body(detector, vault: TokenVault, body: dict):

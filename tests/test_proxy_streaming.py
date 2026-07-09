@@ -308,6 +308,34 @@ def test_streaming_buffers_do_not_cross_between_blocks(app_settings):
 
 
 @respx.mock
+def test_streaming_relays_upstream_headers(app_settings):
+    respx.post(UPSTREAM).mock(
+        return_value=httpx.Response(
+            200,
+            content=sse([("message_stop", {"type": "message_stop"})]),
+            headers={
+                "content-type": "text/event-stream",
+                "request-id": "req_stream_1",
+                "anthropic-ratelimit-tokens-remaining": "12345",
+            },
+        )
+    )
+    app = create_app(app_settings, detector=FakeDetector())
+    with TestClient(app) as client:
+        resp = client.post(
+            "/v1/messages",
+            json={
+                "model": "claude-sonnet-5",
+                "stream": True,
+                "messages": [{"role": "user", "content": "x"}],
+            },
+        )
+    assert resp.status_code == 200
+    assert resp.headers["request-id"] == "req_stream_1"
+    assert resp.headers["anthropic-ratelimit-tokens-remaining"] == "12345"
+
+
+@respx.mock
 def test_streaming_flushes_pending_before_block_stop(app_settings):
     body = sse(
         [

@@ -187,6 +187,36 @@ def test_strict_mode_returns_503(app_settings):
 
 
 @respx.mock
+def test_upstream_headers_relayed_on_anonymized_200(app_settings):
+    respx.post(UPSTREAM).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "text", "text": "ok"}],
+            },
+            headers={
+                "request-id": "req_test_1",
+                "anthropic-ratelimit-requests-remaining": "99",
+                "connection": "keep-alive",
+            },
+        )
+    )
+    app = create_app(app_settings, detector=FakeDetector())
+    with TestClient(app) as client:
+        resp = client.post(
+            "/v1/messages",
+            json={"model": "claude-sonnet-5", "messages": [{"role": "user", "content": "x"}]},
+        )
+    assert resp.status_code == 200
+    assert resp.headers["request-id"] == "req_test_1"
+    assert resp.headers["anthropic-ratelimit-requests-remaining"] == "99"
+    assert "connection" not in resp.headers
+
+
+@respx.mock
 def test_upstream_error_is_relayed(app_settings):
     respx.post(UPSTREAM).mock(
         return_value=httpx.Response(529, json={"error": {"type": "overloaded_error"}})
