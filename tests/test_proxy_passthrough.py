@@ -42,3 +42,14 @@ def test_passthrough_relays_upstream_errors(app_settings):
     with TestClient(app) as client:
         resp = client.get("/v1/models")
     assert resp.status_code == 429
+
+
+@respx.mock
+def test_passthrough_preserves_repeated_query_params(app_settings):
+    route = respx.get("https://api.anthropic.com/v1/models").mock(
+        return_value=httpx.Response(200, json={"data": []})
+    )
+    app = create_app(app_settings, detector=FakeDetector())
+    with TestClient(app) as client:
+        client.get("/v1/models", params=[("a", "1"), ("a", "2"), ("b", "3")])
+    assert route.calls.last.request.url.query == b"a=1&a=2&b=3"

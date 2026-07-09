@@ -79,7 +79,7 @@ def create_app(
             "/" + path,
             content=await request.body(),
             headers=forward_headers(request),
-            params=request.query_params,
+            params=request.query_params.multi_items(),
         )
         return Response(
             content=upstream.content,
