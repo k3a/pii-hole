@@ -132,3 +132,21 @@ def test_upstream_error_is_relayed(app_settings):
             json={"model": "claude-sonnet-5", "messages": [{"role": "user", "content": "x"}]},
         )
     assert resp.status_code == 529
+
+
+@respx.mock
+def test_upstream_non_json_error_is_relayed_raw(app_settings):
+    respx.post(UPSTREAM).mock(
+        return_value=httpx.Response(
+            502, content=b"<html>Bad Gateway</html>", headers={"content-type": "text/html"}
+        )
+    )
+    app = create_app(app_settings, detector=FakeDetector())
+    with TestClient(app) as client:
+        resp = client.post(
+            "/v1/messages",
+            json={"model": "claude-sonnet-5", "messages": [{"role": "user", "content": "x"}]},
+        )
+    assert resp.status_code == 502
+    assert resp.content == b"<html>Bad Gateway</html>"
+    assert resp.headers["content-type"].startswith("text/html")

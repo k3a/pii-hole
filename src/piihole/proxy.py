@@ -103,11 +103,14 @@ def create_app(
         upstream = await app.state.client.post(
             "/v1/messages", json=payload, headers=forward_headers(request)
         )
-        data = upstream.json()
         if upstream.status_code == 200:
-            data = transform_response(data, vault.detokenize)
-        return JSONResponse(
-            status_code=upstream.status_code, content=data, headers=extra_headers
+            data = transform_response(upstream.json(), vault.detokenize)
+            return JSONResponse(status_code=200, content=data, headers=extra_headers)
+        return Response(
+            content=upstream.content,
+            status_code=upstream.status_code,
+            media_type=upstream.headers.get("content-type"),
+            headers=extra_headers,
         )
 
     @app.api_route(
