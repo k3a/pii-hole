@@ -261,7 +261,7 @@ def create_app(
                     content=content,
                     status_code=upstream.status_code,
                     media_type=upstream.headers.get("content-type"),
-                    headers=extra_headers,
+                    headers=relay_headers(upstream, extra_headers),
                 )
             restored: list[tuple[str, str]] = []
             transformer = SseTransformer(
@@ -309,7 +309,7 @@ def create_app(
             content=upstream.content,
             status_code=upstream.status_code,
             media_type=upstream.headers.get("content-type"),
-            headers=extra_headers,
+            headers=relay_headers(upstream, extra_headers),
         )
 
     @app.api_route(
