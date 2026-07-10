@@ -14,6 +14,9 @@ check "dlp-guard.sh is executable" "[ -x '$P/scripts/dlp-guard.sh' ]"
 check "session-start.sh is executable" "[ -x '$P/scripts/session-start.sh' ]"
 check "start skill has name frontmatter" "grep -q '^name: start' '$P/skills/start/SKILL.md'"
 check "status skill has name frontmatter" "grep -q '^name: status' '$P/skills/status/SKILL.md'"
+check "log skill has name frontmatter" "grep -q '^name: log' '$P/skills/log/SKILL.md'"
+check "log skill truncates SECRET values" "grep -q 'SECRET' '$P/skills/log/SKILL.md'"
 check "README documents the plugin" "grep -qi 'piihole:start' '$ROOT/README.md'"
+check "README documents the log command" "grep -qi 'piihole:log' '$ROOT/README.md'"
 
 exit $fail

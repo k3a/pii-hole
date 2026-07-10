@@ -41,6 +41,8 @@ The repo ships a Claude Code plugin that wraps the proxy:
 
 - `/piihole:start` — launch the proxy and print the `ANTHROPIC_BASE_URL` to export.
 - `/piihole:status` — show whether the proxy is up and how much it has masked.
+- `/piihole:log` — show the recent values that were redacted from your prompts
+  (PII shown in full, secrets truncated so they are not re-exposed).
 - A **DLP guard-rail** hook: if you paste a plaintext secret (API key, token, JWT,
   password) into a prompt **while the proxy is not running**, the prompt is blocked
   with an explanation. When the proxy is up, the hook stays silent — the proxy is

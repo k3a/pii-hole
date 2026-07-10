@@ -10,6 +10,8 @@ Plugin Claude Code, couche de confort et garde-fou au-dessus du proxy pii-hole
 
 - `/piihole:start` : lancer le proxy local et rappeler la configuration.
 - `/piihole:status` : voir l'état du proxy et les compteurs d'anonymisation.
+- `/piihole:log` : voir dans le terminal les dernières valeurs censurées
+  (PII en clair, secrets tronqués), à partir du journal d'audit du proxy.
 - un hook DLP (`UserPromptSubmit`) qui bloque un prompt contenant un secret en
   clair **quand le proxy n'est pas là pour l'anonymiser**.
 
@@ -40,8 +42,27 @@ plugin/
 │   └── session-start.sh          # notice ambiante au démarrage de session
 └── skills/
     ├── start/SKILL.md            # /piihole:start
-    └── status/SKILL.md           # /piihole:status
+    ├── status/SKILL.md           # /piihole:status
+    └── log/SKILL.md              # /piihole:log
 ```
+
+### skills/log/SKILL.md — /piihole:log
+
+Instructions pour que Claude :
+1. probe `/health` ; si down, dire que le log live est indisponible et pointer la
+   base d'audit + le dashboard, puis s'arrêter.
+2. `GET /api/events?limit=20` (tableau JSON, plus récent d'abord : `ts`,
+   `entity_type`, `value`, `token`, `lang`, `direction`).
+3. rendre un tableau : Heure, Type, Valeur, Jeton, Direction.
+   - **PII (PERSON, EMAIL_ADDRESS, PHONE_NUMBER, IP_ADDRESS, IBAN_CODE,
+     CREDIT_CARD) : valeur en clair** (c'est le but, voir ce qui a été enlevé).
+   - **`SECRET` : valeur tronquée** (4 premiers caractères + `…`) pour ne pas
+     réexposer clés/tokens/mots de passe dans la conversation.
+   - `DETECTION_FAILURE` : événement de bypass, afficher la raison, pas de jeton.
+4. tableau vide → rien n'a encore été censuré.
+5. finir par l'URL du dashboard.
+
+Ne jamais afficher une valeur `SECRET` complète.
 
 Le `marketplace.json` racine (déjà prévu au MVP) référence ce plugin via
 `"source": "./plugin"`, pour `claude plugin marketplace add JeremieSamson/pii-hole`.
