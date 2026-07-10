@@ -34,3 +34,24 @@ The bundled `docker-compose.yml` already uses `127.0.0.1:8055:8055`.
   relies on NER models and regex patterns; false negatives happen, especially
   on unusual names, formats, or languages other than French and English. Treat
   it as a safety net, not as a compliance boundary.
+
+## Claude Code plugin
+
+The repo ships a Claude Code plugin that wraps the proxy:
+
+- `/piihole:start` — launch the proxy and print the `ANTHROPIC_BASE_URL` to export.
+- `/piihole:status` — show whether the proxy is up and how much it has masked.
+- A **DLP guard-rail** hook: if you paste a plaintext secret (API key, token, JWT,
+  password) into a prompt **while the proxy is not running**, the prompt is blocked
+  with an explanation. When the proxy is up, the hook stays silent — the proxy is
+  already anonymizing.
+- A session-start line telling you whether pii-hole is protecting the session.
+
+Install:
+
+    claude plugin marketplace add JeremieSamson/pii-hole
+    claude plugin install piihole
+
+The guard-rail is a safety net for accidental paste, not a replacement for the proxy:
+it matches high-confidence secret patterns only (not names/emails), and it sees only
+your prompt text, not files Claude later reads — the proxy is what covers those.
