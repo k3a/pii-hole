@@ -1,0 +1,11 @@
+{
+  "name": "piihole",
+  "version": "0.1.0",
+  "description": "A Pi-hole for your AI prompts: DLP guard-rail and controls for the pii-hole anonymizing proxy",
+  "author": {
+    "name": "Jeremie Samson"
+  },
+  "repository": "https://github.com/JeremieSamson/pii-hole",
+  "license": "MIT",
+  "keywords": ["claude-code", "privacy", "pii", "dlp", "anonymization", "security"]
+}
