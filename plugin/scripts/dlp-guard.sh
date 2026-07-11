@@ -6,10 +6,19 @@ command -v curl >/dev/null 2>&1 || exit 0
 
 PORT="${PIIHOLE_PORT:-8055}"
 HEALTH_URL="${PIIHOLE_HEALTH_URL:-http://127.0.0.1:${PORT}/health}"
+BASE="${ANTHROPIC_BASE_URL:-}"
 
 if curl -sf -m 1 "$HEALTH_URL" >/dev/null 2>&1; then
   exit 0
 fi
+
+case "$BASE" in
+  *"127.0.0.1:${PORT}"*|*"localhost:${PORT}"*)
+    reason="pii-hole: ANTHROPIC_BASE_URL points at the proxy but it is not answering. Prompt held so nothing leaves unprotected. Retry in a few seconds, or run /piihole:status."
+    jq -nc --arg r "$reason" '{decision:"block", reason:$r}'
+    exit 0
+    ;;
+esac
 
 input="$(cat)"
 prompt="$(printf '%s' "$input" | jq -r '.prompt // ""' 2>/dev/null)"
