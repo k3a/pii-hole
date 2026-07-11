@@ -2,6 +2,7 @@ services:
   piihole:
     build: .
     image: ghcr.io/jeremiesamson/pii-hole:latest
+    container_name: piihole
     ports:
       - "127.0.0.1:8055:8055"
     volumes:

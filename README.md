@@ -19,7 +19,8 @@ inside the container, and the dashboard and audit API (`/api/events`) expose
 the real detected values. Publishing the port on all interfaces would hand
 them to your whole network:
 
-    docker run -p 127.0.0.1:8055:8055 -v piihole-data:/data ghcr.io/jeremiesamson/pii-hole
+    docker run -d --name piihole --restart unless-stopped \
+      -p 127.0.0.1:8055:8055 -v piihole-data:/data ghcr.io/jeremiesamson/pii-hole
 
 The bundled `docker-compose.yml` already uses `127.0.0.1:8055:8055`.
 
@@ -48,6 +49,13 @@ The repo ships a Claude Code plugin that wraps the proxy:
   with an explanation. When the proxy is up, the hook stays silent — the proxy is
   already anonymizing.
 - A session-start line telling you whether pii-hole is protecting the session.
+  If `ANTHROPIC_BASE_URL` points at the proxy and it is not running, the hook
+  starts it for you (existing Docker container, `piihole serve`, or a fresh
+  `docker run`) and waits up to 15 s for it to come up. Set
+  `PIIHOLE_AUTOSTART=0` to disable the auto-start.
+- While the proxy is configured but unreachable (still loading models, Docker
+  daemon down), your prompts are blocked with an explanation instead of
+  failing with a connection error, so nothing leaves unprotected.
 
 Install:
 
