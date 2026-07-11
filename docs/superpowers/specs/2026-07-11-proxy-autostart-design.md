@@ -50,7 +50,7 @@ Then it polls `/health` for at most 15 s. Outcomes:
 
 Opt-out: `PIIHOLE_AUTOSTART=0` skips the start attempt and keeps the current
 warning behaviour. The hook timeout in `plugin/hooks/hooks.json` is raised
-from 10 s to 25 s.
+from 10 s to 30 s (docker start/run timeouts plus the 15 s poll).
 
 ## 2. Fail-closed guard in `plugin/scripts/dlp-guard.sh`
 
