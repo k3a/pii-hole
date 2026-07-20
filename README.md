@@ -4,6 +4,12 @@ A Pi-hole for your AI prompts. Local proxy that strips PII and secrets from
 your LLM API requests before they leave your machine, and puts them back in
 the responses. Anthropic Messages API first.
 
+![pii-hole replacing a name, an email, an API key and an IP address on the way
+out, and restoring them in the reply](docs/demo/demo.gif)
+
+The recording is real: the middle line is printed by the upstream from the
+request body it actually received. Reproduce it with `docs/demo/run.sh`.
+
 ## Quick start
 
     make install models
