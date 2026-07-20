@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "piihole"
-version = "0.1.0"
+version = "0.2.0"
 description = "A Pi-hole for your AI prompts: local PII anonymization proxy for LLM APIs"
 readme = "README.md"
 license = "MIT"
@@ -17,6 +17,11 @@ dependencies = [
     "httpx>=0.28",
     "aiosqlite>=0.21",
 ]
+
+[project.urls]
+Homepage = "https://github.com/JeremieSamson/pii-hole"
+Repository = "https://github.com/JeremieSamson/pii-hole"
+Issues = "https://github.com/JeremieSamson/pii-hole/issues"
 
 [project.optional-dependencies]
 dev = [
