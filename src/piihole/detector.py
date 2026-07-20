@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 
 from presidio_analyzer import (
@@ -103,21 +104,43 @@ class Detector:
     def _merge_overlaps(
         candidates: list[tuple[RecognizerResult, str]],
     ) -> list[tuple[MergedSpan, str]]:
-        ordered = sorted(candidates, key=lambda item: item[0].start)
-        groups: list[list[tuple[RecognizerResult, str]]] = []
-        group_end = None
-        for item in ordered:
-            result, _ = item
-            if groups and result.start < group_end:
-                groups[-1].append(item)
-                group_end = max(group_end, result.end)
-            else:
-                groups.append([item])
-                group_end = result.end
-        merged: list[tuple[MergedSpan, str]] = []
-        for group in groups:
-            winner, winner_lang = max(group, key=lambda item: item[0].score)
-            start = min(result.start for result, _ in group)
-            end = max(result.end for result, _ in group)
-            merged.append((MergedSpan(start, end, winner.entity_type), winner_lang))
-        return merged
+        by_type: dict[str, list[tuple[RecognizerResult, str]]] = defaultdict(list)
+        for item in candidates:
+            by_type[item[0].entity_type].append(item)
+
+        # Within one entity type, overlapping spans describe the same thing seen
+        # from two models (a partial and a full name, say), so unioning them is
+        # what we want. Across types it is not: a wide spurious span would
+        # swallow both the precise detections it covers and the ordinary words
+        # between them.
+        unioned: list[tuple[MergedSpan, str, float]] = []
+        for entity_type, items in by_type.items():
+            ordered = sorted(items, key=lambda item: item[0].start)
+            groups: list[list[tuple[RecognizerResult, str]]] = []
+            group_end = None
+            for item in ordered:
+                result, _ = item
+                if groups and result.start < group_end:
+                    groups[-1].append(item)
+                    group_end = max(group_end, result.end)
+                else:
+                    groups.append([item])
+                    group_end = result.end
+            for group in groups:
+                winner, winner_lang = max(group, key=lambda item: item[0].score)
+                start = min(result.start for result, _ in group)
+                end = max(result.end for result, _ in group)
+                unioned.append(
+                    (MergedSpan(start, end, entity_type), winner_lang, winner.score)
+                )
+
+        # Highest confidence wins, longest breaks ties, and anything still
+        # overlapping a kept span is dropped rather than absorbed.
+        kept: list[tuple[MergedSpan, str]] = []
+        for span, lang, _ in sorted(
+            unioned, key=lambda item: (-item[2], item[0].start - item[0].end)
+        ):
+            if any(span.start < other.end and other.start < span.end for other, _ in kept):
+                continue
+            kept.append((span, lang))
+        return sorted(kept, key=lambda item: item[0].start)

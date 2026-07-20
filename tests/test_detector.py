@@ -115,6 +115,44 @@ def test_merge_overlaps_transitive_chain_merges_into_one_span():
     assert lang == "fr"
 
 
+def test_merge_overlaps_does_not_union_across_entity_types():
+    spurious = RecognizerResult(entity_type="PERSON", start=0, end=75, score=0.85)
+    secret = RecognizerResult(entity_type="SECRET", start=8, end=37, score=0.9)
+    merged = Detector._merge_overlaps([(spurious, "fr"), (secret, "en")])
+    assert len(merged) == 1
+    span, _ = merged[0]
+    assert (span.start, span.end) == (8, 37)
+    assert span.entity_type == "SECRET"
+
+
+def test_merge_overlaps_keeps_entity_hidden_behind_a_spurious_span():
+    spurious = RecognizerResult(entity_type="PERSON", start=0, end=75, score=0.85)
+    secret = RecognizerResult(entity_type="SECRET", start=8, end=37, score=0.9)
+    ip = RecognizerResult(entity_type="IP_ADDRESS", start=63, end=75, score=0.6)
+    merged = Detector._merge_overlaps([(spurious, "fr"), (secret, "en"), (ip, "en")])
+    by_type = {span.entity_type: (span.start, span.end) for span, _ in merged}
+    assert by_type == {"SECRET": (8, 37), "IP_ADDRESS": (63, 75)}
+
+
+def test_spurious_wide_person_does_not_swallow_surrounding_text(detector):
+    vault = TokenVault()
+    text = (
+        "Email Marie Lefevre at marie.lefevre@acme.fr about the incident, "
+        "her key sk-ant-api03-Xk9dQ2mPvT4wR7nB is leaked "
+        "and the box is 203.0.113.42."
+    )
+    out, detections = detector.anonymize(text, vault)
+    types = {d.entity_type for d in detections}
+    assert "SECRET" in types
+    assert "IP_ADDRESS" in types
+    assert "sk-ant-api03-Xk9dQ2mPvT4wR7nB" not in out
+    assert "203.0.113.42" not in out
+    assert "is leaked" in out
+    assert "about the incident" in out
+    secret = next(d for d in detections if d.entity_type == "SECRET")
+    assert secret.value == "sk-ant-api03-Xk9dQ2mPvT4wR7nB"
+
+
 def test_merge_overlaps_leaves_non_overlapping_spans_untouched():
     left = RecognizerResult(entity_type="PERSON", start=0, end=5, score=0.6)
     right = RecognizerResult(entity_type="EMAIL_ADDRESS", start=10, end=15, score=0.8)
