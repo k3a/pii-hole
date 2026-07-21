@@ -12,6 +12,7 @@ def test_defaults():
     assert s.model_fr == "fr_core_news_lg"
     assert s.model_en == "en_core_web_lg"
     assert s.detection_timeout == 2.0
+    assert s.allowlist_path == "~/.config/piihole/allowlist.txt"
 
 
 def test_from_env(monkeypatch):
@@ -33,3 +34,8 @@ def test_from_env(monkeypatch):
 def test_detection_timeout_defaults_without_env(monkeypatch):
     monkeypatch.delenv("PIIHOLE_DETECTION_TIMEOUT", raising=False)
     assert Settings.from_env().detection_timeout == 2.0
+
+
+def test_allowlist_path_from_env(monkeypatch):
+    monkeypatch.setenv("PIIHOLE_ALLOWLIST", "/tmp/custom-allowlist.txt")
+    assert Settings.from_env().allowlist_path == "/tmp/custom-allowlist.txt"
