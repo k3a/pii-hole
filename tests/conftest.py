@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from piihole.config import Settings
@@ -7,7 +9,10 @@ from piihole.mapping import TokenVault
 
 @pytest.fixture(scope="session")
 def detector() -> Detector:
-    return Detector(Settings.from_env())
+    settings = replace(
+        Settings.from_env(), allowlist_path="/nonexistent/piihole-allowlist.txt"
+    )
+    return Detector(settings)
 
 
 class FakeDetector:

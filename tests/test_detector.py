@@ -194,3 +194,51 @@ def test_keep_span_keeps_real_names():
 
 def test_keep_span_syntax_rule_is_person_only():
     assert keep_span("EMAIL_ADDRESS", "jean@exemple.fr", frozenset()) is True
+
+
+def test_builtin_allowlist_spares_technical_terms(detector):
+    vault = TokenVault()
+    out, detections = detector.anonymize("Docker", vault)
+    assert out == "Docker"
+    assert detections == []
+    out, detections = detector.anonymize(
+        "Invoke the Skill tool before anything else.", vault
+    )
+    assert "Skill" in out
+    assert detections == []
+
+
+def test_real_name_still_masked(detector):
+    vault = TokenVault()
+    out, detections = detector.anonymize("Rendez-vous avec Jean Dupont demain.", vault)
+    assert "Jean Dupont" not in out
+    assert any(d.entity_type == "PERSON" for d in detections)
+
+
+def test_person_span_with_markdown_syntax_not_masked(detector):
+    vault = TokenVault()
+    text = "| If a skill applies | Use it |"
+    out, detections = detector.anonymize(text, vault)
+    assert out == text
+    assert detections == []
+
+
+def test_user_allowlist_term_is_honored(detector, monkeypatch):
+    text = "Marie Dubois arrive demain."
+    vault = TokenVault()
+    out, detections = detector.anonymize(text, vault)
+    assert any(d.value == "Marie Dubois" for d in detections)
+
+    monkeypatch.setattr(detector, "_allowlist", detector._allowlist | {"marie dubois"})
+    monkeypatch.setattr(detector, "_span_cache", {})
+    out, _ = detector.anonymize(text, vault)
+    assert out == text
+
+
+def test_secret_stays_masked_even_when_allowlisted(detector, monkeypatch):
+    key = "sk-abcdefghijklmnop123456"
+    monkeypatch.setattr(detector, "_allowlist", detector._allowlist | {key.casefold()})
+    vault = TokenVault()
+    out, detections = detector.anonymize(f"api key: {key}", vault)
+    assert key not in out
+    assert any(d.entity_type == "SECRET" for d in detections)

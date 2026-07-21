@@ -12,6 +12,7 @@ from presidio_analyzer import (
 )
 from presidio_analyzer.nlp_engine import NlpEngineProvider
 
+from .allowlist import load_allowlist
 from .config import Settings
 from .mapping import TokenVault
 
@@ -84,6 +85,7 @@ class Detector:
                 )
             )
         self._languages = settings.languages
+        self._allowlist = load_allowlist(settings.allowlist_path)
         self._span_cache: dict[str, list[tuple[MergedSpan, str]]] = {}
 
     def anonymize(self, text: str, vault: TokenVault) -> tuple[str, list[Detection]]:
@@ -109,7 +111,11 @@ class Detector:
                 entities=PRESIDIO_ENTITIES + ["SECRET"],
             ):
                 candidates.append((result, lang))
-        return self._merge_overlaps(candidates)
+        return [
+            (span, lang)
+            for span, lang in self._merge_overlaps(candidates)
+            if keep_span(span.entity_type, text[span.start : span.end], self._allowlist)
+        ]
 
     @staticmethod
     def _merge_overlaps(
