@@ -39,12 +39,50 @@ SECRET_PATTERNS = [
 
 IMPOSSIBLE_NAME_RE = re.compile(r"[|`<>={}()\[\]#*_@/\\+\n\d]")
 
+# Grammatical words that carry an initial capital at the start of a sentence and
+# are the usual source of spurious PERSON spans ("Je", "The", ...). A word from
+# this set never counts as evidence of a real name.
+NAME_STOPWORDS = frozenset(
+    {
+        # français
+        "je", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles",
+        "le", "la", "les", "un", "une", "des", "du", "de", "au", "aux",
+        "ce", "cet", "cette", "ces", "ceci", "cela", "ça",
+        "mon", "ton", "son", "ma", "ta", "sa", "mes", "tes", "ses",
+        "notre", "votre", "leur", "leurs", "nos", "vos",
+        "et", "ou", "mais", "donc", "or", "ni", "car", "si", "que", "qui",
+        "quoi", "dont", "où", "quand", "comment", "pourquoi",
+        "ne", "pas", "plus", "moins", "oui", "non", "toi", "moi", "lui",
+        "à", "dans", "pour", "par", "sur", "sous", "avec", "sans", "chez",
+        "vers", "entre", "après", "avant", "depuis", "pendant",
+        # english
+        "i", "you", "he", "she", "it", "we", "they",
+        "the", "a", "an", "this", "that", "these", "those",
+        "and", "or", "but", "so", "if", "yes", "no", "not", "nor",
+        "my", "your", "his", "her", "its", "our", "their",
+        "to", "in", "for", "of", "on", "at", "by", "with", "without",
+        "must", "should", "would", "could", "shall", "will", "can", "may",
+    }
+)
+
+_EDGE_PUNCT = ".,;:!?\"'«»…()-"
+
+
+def _looks_like_name_word(word: str) -> bool:
+    core = word.strip(_EDGE_PUNCT)
+    if len(core) < 2 or core.casefold() in NAME_STOPWORDS:
+        return False
+    return core[0].isupper() and any(char.islower() for char in core[1:])
+
 
 def keep_span(entity_type: str, value: str, allowlist: frozenset[str]) -> bool:
     if entity_type != "SECRET" and value.strip().casefold() in allowlist:
         return False
-    if entity_type == "PERSON" and IMPOSSIBLE_NAME_RE.search(value):
-        return False
+    if entity_type == "PERSON":
+        if IMPOSSIBLE_NAME_RE.search(value):
+            return False
+        if not any(_looks_like_name_word(word) for word in value.split()):
+            return False
     return True
 
 

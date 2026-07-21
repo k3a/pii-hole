@@ -190,6 +190,32 @@ def test_keep_span_drops_person_with_impossible_syntax():
 def test_keep_span_keeps_real_names():
     assert keep_span("PERSON", "Jean Dupont", frozenset({"docker"})) is True
     assert keep_span("PERSON", "Marie-Claire d'Aubigné", frozenset()) is True
+    for value in ("Claude", "Pi", "Bascule Boxtal", "Jean-Pierre"):
+        assert keep_span("PERSON", value, frozenset()) is True
+
+
+def test_keep_span_drops_lowercase_sentence_fragments():
+    for value in (
+        "lance ceci dans ton",
+        "pas définir cette",
+        "donc c'est à toi de lancer la commande",
+        "you're rationalizing",
+    ):
+        assert keep_span("PERSON", value, frozenset()) is False
+
+
+def test_keep_span_drops_capitalized_stopwords():
+    for value in ("Je", "Je lance le", "The", "You"):
+        assert keep_span("PERSON", value, frozenset()) is False
+
+
+def test_keep_span_drops_all_caps_spans():
+    for value in ("ABSOLUTELY MUST", "EXTREMELY"):
+        assert keep_span("PERSON", value, frozenset()) is False
+
+
+def test_keep_span_name_rule_is_person_only():
+    assert keep_span("IP_ADDRESS", "lance ceci dans ton", frozenset()) is True
 
 
 def test_keep_span_syntax_rule_is_person_only():
