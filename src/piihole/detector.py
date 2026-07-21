@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -34,6 +35,16 @@ SECRET_PATTERNS = [
     Pattern("jwt", r"\beyJ[A-Za-z0-9_\-]+\.eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\b", 0.9),
     Pattern("password-assignment", r"(?i)\bpassword\s*[=:]\s*[^\s'\"]+", 0.8),
 ]
+
+IMPOSSIBLE_NAME_RE = re.compile(r"[|`<>={}()\[\]#*_@/\\+\n\d]")
+
+
+def keep_span(entity_type: str, value: str, allowlist: frozenset[str]) -> bool:
+    if entity_type != "SECRET" and value.strip().casefold() in allowlist:
+        return False
+    if entity_type == "PERSON" and IMPOSSIBLE_NAME_RE.search(value):
+        return False
+    return True
 
 
 @dataclass(frozen=True)

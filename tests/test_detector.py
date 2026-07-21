@@ -1,6 +1,6 @@
 from presidio_analyzer import RecognizerResult
 
-from piihole.detector import Detector
+from piihole.detector import Detector, keep_span
 from piihole.mapping import TokenVault
 
 
@@ -160,3 +160,37 @@ def test_merge_overlaps_leaves_non_overlapping_spans_untouched():
     assert len(merged) == 2
     spans = {(span.start, span.end, span.entity_type) for span, _ in merged}
     assert spans == {(0, 5, "PERSON"), (10, 15, "EMAIL_ADDRESS")}
+
+
+def test_keep_span_drops_allowlisted_value():
+    assert keep_span("PERSON", "Docker", frozenset({"docker"})) is False
+
+
+def test_keep_span_strips_and_casefolds():
+    assert keep_span("IP_ADDRESS", " DOCKER ", frozenset({"docker"})) is False
+
+
+def test_keep_span_never_allowlists_secret():
+    assert keep_span("SECRET", "Docker", frozenset({"docker"})) is True
+
+
+def test_keep_span_drops_person_with_impossible_syntax():
+    for value in (
+        "| If",
+        "<EXTREMELY_IMPORTANT",
+        "Truncate `value` for `entity_type =",
+        "Jean2",
+        "ligne\nsuivante",
+        "chemin/vers",
+        "EXTREMELY_IMPORTANT",
+    ):
+        assert keep_span("PERSON", value, frozenset()) is False
+
+
+def test_keep_span_keeps_real_names():
+    assert keep_span("PERSON", "Jean Dupont", frozenset({"docker"})) is True
+    assert keep_span("PERSON", "Marie-Claire d'Aubigné", frozenset()) is True
+
+
+def test_keep_span_syntax_rule_is_person_only():
+    assert keep_span("EMAIL_ADDRESS", "jean@exemple.fr", frozenset()) is True
