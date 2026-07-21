@@ -30,6 +30,34 @@ them to your whole network:
 
 The bundled `docker-compose.yml` already uses `127.0.0.1:8055:8055`.
 
+## Allowlist
+
+pii-hole ships a built-in allowlist of technical terms that NER models
+commonly mistake for person names (Docker, Token, Skill, ...). You can
+extend it with your own file, Pi-hole style:
+
+```
+# ~/.config/piihole/allowlist.txt — one term per line
+Hugo
+Claude
+```
+
+- Matching is exact and case-insensitive on the detected value. A model that
+  widens a span beyond the term ("de Marie Dubois est prêt") will not match,
+  so the allowlist helps most on terms detected on their own.
+- Applies to every entity type except SECRET: API keys and passwords are
+  never allowlistable, even if listed.
+- The built-in list deliberately excludes terms that collide with real
+  first names (Hugo, Claude). Add them yourself if you accept the
+  trade-off.
+- Override the file location with `PIIHOLE_ALLOWLIST`. In Docker, mount
+  the file and point the variable at it.
+- The list is loaded at startup: restart the proxy after editing.
+
+PERSON spans containing characters impossible in a real name
+(`` | ` < > = { } [ ] ( ) # * _ @ / \ + ``, digits, newlines) are also
+dropped, which removes most markdown/code false positives.
+
 ## Security caveats
 
 - **The audit database contains real PII and secrets.** Every masked value is
