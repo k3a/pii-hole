@@ -24,9 +24,21 @@ jobs:
           PIIHOLE_MODEL_FR: fr_core_news_md
           PIIHOLE_MODEL_EN: en_core_web_md
 
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          status=0
+          for suite in tests/plugin/*.sh; do
+            echo "== $suite"
+            bash "$suite" || status=1
+          done
+          exit $status
+
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: tests
+    needs: [tests, plugin]
     runs-on: ubuntu-latest
     permissions:
       contents: read
