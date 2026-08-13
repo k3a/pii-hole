@@ -55,6 +55,10 @@ def test_builtin_contains_infra_terms():
     } <= BUILTIN_TERMS
 
 
+def test_builtin_contains_generic_technical_nouns():
+    assert {"stack", "container", "deployer", "photoprism"} <= BUILTIN_TERMS
+
+
 def test_builtin_infra_terms_avoid_first_names():
     for term in ("loki", "kuma", "mona", "iris", "alice", "victoria"):
         assert term not in BUILTIN_TERMS
