@@ -19,7 +19,7 @@ emit() {
 healthy() { curl -sf -m 1 "$HEALTH_URL" >/dev/null 2>&1; }
 
 emit_active() {
-  masked="$(curl -sf -m 1 "$STATS_URL" 2>/dev/null | jq -r '((.total_events // 0) - (.failures // 0))' 2>/dev/null || echo 0)"
+  masked="$(curl -sf -m 5 "$STATS_URL" 2>/dev/null | jq -r '((.total_events // 0) - (.failures // 0))' 2>/dev/null || echo 0)"
   [ -n "$masked" ] || masked=0
   emit "pii-hole active · ${masked} values masked so far"
 }
@@ -52,8 +52,12 @@ elif docker_up; then
   docker image inspect piihole >/dev/null 2>&1 && img="piihole"
   [ -z "$img" ] && docker image inspect "$IMAGE" >/dev/null 2>&1 && img="$IMAGE"
   if [ -n "$img" ]; then
+    # Only bind the allowlist when it already exists: letting Docker create the
+    # path would leave a root-owned directory in the user's ~/.config.
+    allowlist_mount=""
+    [ -d "$HOME/.config/piihole" ] && allowlist_mount="-v $HOME/.config/piihole:/root/.config/piihole:ro"
     timeout 15 docker run -d --name piihole --restart unless-stopped \
-      -p "127.0.0.1:${PORT}:8055" -v piihole-data:/data "$img" >/dev/null 2>&1 && started="docker run"
+      -p "127.0.0.1:${PORT}:8055" -v piihole-data:/data $allowlist_mount "$img" >/dev/null 2>&1 && started="docker run"
   fi
 fi
 

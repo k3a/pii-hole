@@ -50,8 +50,11 @@ Claude
 - The built-in list deliberately excludes terms that collide with real
   first names (Hugo, Claude). Add them yourself if you accept the
   trade-off.
-- Override the file location with `PIIHOLE_ALLOWLIST`. In Docker, mount
-  the file and point the variable at it.
+- Override the file location with `PIIHOLE_ALLOWLIST`.
+- In Docker, `~/.config/piihole` is bind-mounted read-only by the bundled
+  compose file, so the same path works inside the container. Create the
+  directory before the first `docker compose up`: without the mount the
+  container only ever sees the built-in list.
 - The list is loaded at startup: restart the proxy after editing.
 
 PERSON spans containing characters impossible in a real name
