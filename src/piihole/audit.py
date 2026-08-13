@@ -22,6 +22,15 @@ CREATE INDEX IF NOT EXISTS idx_events_direction_type
 """
 
 
+# record_failure() always writes with direction 'request', so restating it here
+# is a no-op on the result but lets SQLite seek into the composite index rather
+# than scan it end to end.
+FAILURE_COUNT_SQL = (
+    "SELECT COUNT(*) FROM events"
+    " WHERE direction = 'request' AND entity_type = 'DETECTION_FAILURE'"
+)
+
+
 class AuditLog:
     def __init__(self, db_path: str, retention_days: int) -> None:
         self.db_path = db_path
@@ -84,11 +93,7 @@ class AuditLog:
             ).fetchone()
         )[0]
         failures = (
-            await (
-                await self._db.execute(
-                    "SELECT COUNT(*) FROM events WHERE entity_type = 'DETECTION_FAILURE'"
-                )
-            ).fetchone()
+            await (await self._db.execute(FAILURE_COUNT_SQL)).fetchone()
         )[0]
         by_type: dict[str, int] = {}
         async with self._db.execute(

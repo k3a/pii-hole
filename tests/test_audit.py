@@ -1,7 +1,7 @@
 import os
 import stat
 
-from piihole.audit import AuditLog
+from piihole.audit import FAILURE_COUNT_SQL, AuditLog
 
 
 async def test_record_and_recent(tmp_path):
@@ -72,6 +72,18 @@ async def test_stats_query_uses_the_index_instead_of_scanning(tmp_path):
         plan = " ".join([row["detail"] async for row in cursor])
     assert "idx_events_direction_type" in plan
     assert "SCAN events" not in plan
+    await log.close()
+
+
+async def test_failure_count_seeks_the_index_instead_of_scanning_it(tmp_path):
+    log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
+    await log.open()
+    async with log._db.execute(
+        f"EXPLAIN QUERY PLAN {FAILURE_COUNT_SQL}"
+    ) as cursor:
+        plan = " ".join([row["detail"] async for row in cursor])
+    assert "SEARCH events" in plan
+    assert "SCAN" not in plan
     await log.close()
 
 
