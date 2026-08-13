@@ -77,6 +77,25 @@ def test_repeated_text_is_served_from_cache_without_reanalysis(detector, monkeyp
     assert second_detections == first_detections
 
 
+def test_span_cache_evicts_oldest_entries_beyond_its_limit(detector, monkeypatch):
+    monkeypatch.setattr(detector, "_span_cache", {})
+    monkeypatch.setattr(detector, "_span_cache_max", 3)
+    vault = TokenVault()
+    for index in range(6):
+        detector.anonymize(f"Ligne banale numero {index}.", vault)
+    assert len(detector._span_cache) == 3
+
+
+def test_span_cache_keeps_the_most_recent_text(detector, monkeypatch):
+    monkeypatch.setattr(detector, "_span_cache", {})
+    monkeypatch.setattr(detector, "_span_cache_max", 2)
+    vault = TokenVault()
+    for index in range(4):
+        detector.anonymize(f"Phrase ordinaire {index}.", vault)
+    assert "Phrase ordinaire 3." in detector._span_cache
+    assert "Phrase ordinaire 0." not in detector._span_cache
+
+
 def test_cached_text_replays_tokens_through_the_live_vault(detector):
     text = "Note pour marie.durand@example.net uniquement."
     vault_a = TokenVault()
@@ -212,6 +231,53 @@ def test_keep_span_drops_capitalized_stopwords():
 def test_keep_span_drops_all_caps_spans():
     for value in ("ABSOLUTELY MUST", "EXTREMELY"):
         assert keep_span("PERSON", value, frozenset()) is False
+
+
+def test_keep_span_drops_capitalized_common_words():
+    for value in (
+        "Aucun",
+        "Chaque",
+        "Tout",
+        "Toute",
+        "Certains",
+        "Voici",
+        "Voilà",
+        "Attention",
+        "Merci",
+        "Bonjour",
+        "Exemple",
+        "Note",
+        "Each",
+        "Every",
+        "Some",
+        "Here",
+        "Please",
+        "Thanks",
+        "Hello",
+        "Example",
+    ):
+        assert keep_span("PERSON", value, frozenset()) is False
+
+
+def test_keep_span_drops_month_and_day_names():
+    for value in (
+        "Janvier",
+        "Février",
+        "Décembre",
+        "January",
+        "December",
+        "despite April",
+        "Lundi",
+        "Samedi",
+        "Monday",
+        "Sunday",
+    ):
+        assert keep_span("PERSON", value, frozenset()) is False
+
+
+def test_keep_span_keeps_name_sitting_next_to_a_stopword():
+    for value in ("Lundi Dupont", "Chaque Durand", "April Fontaine"):
+        assert keep_span("PERSON", value, frozenset()) is True
 
 
 def test_keep_span_name_rule_is_person_only():

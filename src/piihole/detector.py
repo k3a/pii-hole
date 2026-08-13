@@ -39,6 +39,10 @@ SECRET_PATTERNS = [
 
 IMPOSSIBLE_NAME_RE = re.compile(r"[|`<>={}()\[\]#*_@/\\+\n\d]")
 
+# The proxy is long-running, so the span cache needs a ceiling: without one every
+# distinct text analysed stays resident for the lifetime of the process.
+SPAN_CACHE_MAX = 512
+
 # Grammatical words that carry an initial capital at the start of a sentence and
 # are the usual source of spurious PERSON spans ("Je", "The", ...). A word from
 # this set never counts as evidence of a real name.
@@ -64,6 +68,51 @@ NAME_STOPWORDS = frozenset(
         "must", "should", "would", "could", "shall", "will", "can", "may",
     }
 )
+
+# Determiners, quantifiers and discourse openers that routinely start a sentence
+# with a capital. Deliberately excludes words that double as real surnames
+# ("Petit", "Legrand", "Blanc", "March"), which must keep reaching the name rule.
+COMMON_WORDS = frozenset(
+    {
+        # français
+        "aucun", "aucune", "chaque", "tout", "toute", "tous", "toutes",
+        "certains", "certaines", "plusieurs", "quelque", "quelques",
+        "autre", "autres", "même", "mêmes", "voici", "voilà",
+        "attention", "merci", "bonjour", "bonsoir", "exemple", "note",
+        "ensuite", "enfin", "alors", "ainsi", "cependant", "toutefois",
+        "néanmoins", "puis", "aussi", "encore", "déjà", "toujours",
+        "jamais", "souvent", "parfois", "ici", "très", "trop", "beaucoup",
+        "assez", "comme", "selon", "malgré", "sauf", "via", "contre",
+        "lorsque", "puisque", "afin", "autant", "plutôt", "surtout",
+        "environ", "presque", "seulement", "uniquement", "notamment",
+        "également", "attendu", "voir", "soit",
+        # english
+        "each", "every", "some", "any", "all", "both", "either", "neither",
+        "here", "there", "please", "thanks", "thank", "hello", "example",
+        "also", "then", "thus", "however", "therefore", "moreover",
+        "besides", "still", "already", "always", "never", "often",
+        "sometimes", "very", "much", "many", "enough", "such", "about",
+        "according", "despite", "except", "another", "other", "others",
+        "same", "only", "just", "even", "again", "once", "twice",
+        "maybe", "perhaps", "indeed", "actually", "otherwise", "instead",
+    }
+)
+
+# Calendar words are capitalised in English and at the start of a French
+# sentence, and are never a person on their own.
+CALENDAR_WORDS = frozenset(
+    {
+        "janvier", "février", "mars", "avril", "mai", "juin", "juillet",
+        "août", "septembre", "octobre", "novembre", "décembre",
+        "january", "february", "april", "june", "july",
+        "august", "september", "october", "november", "december",
+        "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+        "monday", "tuesday", "wednesday", "thursday", "friday",
+        "saturday", "sunday",
+    }
+)
+
+NAME_STOPWORDS = NAME_STOPWORDS | COMMON_WORDS | CALENDAR_WORDS
 
 _EDGE_PUNCT = ".,;:!?\"'«»…()-"
 
@@ -125,12 +174,15 @@ class Detector:
         self._languages = settings.languages
         self._allowlist = load_allowlist(settings.allowlist_path)
         self._span_cache: dict[str, list[tuple[MergedSpan, str]]] = {}
+        self._span_cache_max = SPAN_CACHE_MAX
 
     def anonymize(self, text: str, vault: TokenVault) -> tuple[str, list[Detection]]:
         spans = self._span_cache.get(text)
         if spans is None:
             spans = self._detect(text)
             self._span_cache[text] = spans
+            while len(self._span_cache) > self._span_cache_max:
+                self._span_cache.pop(next(iter(self._span_cache)))
         detections: list[Detection] = []
         out = text
         for span, lang in sorted(spans, key=lambda item: item[0].start, reverse=True):
