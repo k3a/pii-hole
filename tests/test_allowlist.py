@@ -38,3 +38,23 @@ def test_builtin_contains_known_tech_terms():
 def test_builtin_excludes_first_name_collisions():
     assert "hugo" not in BUILTIN_TERMS
     assert "claude" not in BUILTIN_TERMS
+
+
+def test_builtin_contains_infra_terms():
+    assert {
+        "forgejo",
+        "varnish",
+        "elasticsearch",
+        "promtail",
+        "traefik",
+        "gunicorn",
+        "synology",
+        "composer",
+        "phpunit",
+        "wrangler",
+    } <= BUILTIN_TERMS
+
+
+def test_builtin_infra_terms_avoid_first_names():
+    for term in ("loki", "kuma", "mona", "iris", "alice", "victoria"):
+        assert term not in BUILTIN_TERMS
