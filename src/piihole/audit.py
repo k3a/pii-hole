@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS events (
     direction TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events (ts);
+CREATE INDEX IF NOT EXISTS idx_events_direction_type
+    ON events (direction, entity_type);
 """
 
 

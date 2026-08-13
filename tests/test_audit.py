@@ -52,6 +52,29 @@ async def test_stats_ignores_response_direction_restorations(tmp_path):
     await log.close()
 
 
+async def test_open_creates_index_for_stats_queries(tmp_path):
+    log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
+    await log.open()
+    async with log._db.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'index'"
+    ) as cursor:
+        names = {row["name"] async for row in cursor}
+    assert "idx_events_direction_type" in names
+    await log.close()
+
+
+async def test_stats_query_uses_the_index_instead_of_scanning(tmp_path):
+    log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
+    await log.open()
+    async with log._db.execute(
+        "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM events WHERE direction = 'request'"
+    ) as cursor:
+        plan = " ".join([row["detail"] async for row in cursor])
+    assert "idx_events_direction_type" in plan
+    assert "SCAN events" not in plan
+    await log.close()
+
+
 async def test_purge_removes_old_rows(tmp_path):
     log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
     await log.open()
