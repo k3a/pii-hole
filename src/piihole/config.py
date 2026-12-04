@@ -19,6 +19,7 @@ class Settings:
     detection_timeout: float = 2.0
     allowlist_path: str = "~/.config/piihole/allowlist.txt"
     allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1", "[::1]")
+    allowed_cidrs: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -51,5 +52,10 @@ class Settings:
                     "PIIHOLE_ALLOWED_HOSTS", ",".join(cls.allowed_hosts)
                 ).split(",")
                 if host.strip()
+            ),
+            allowed_cidrs=tuple(
+                cidr.strip()
+                for cidr in os.getenv("PIIHOLE_ALLOWED_CIDRS", "").split(",")
+                if cidr.strip()
             ),
         )

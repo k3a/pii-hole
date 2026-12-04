@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
 import uuid
@@ -19,6 +20,50 @@ from .payload import transform_request, transform_response
 from .stream import JsonFragmentVault, StreamDetokenizer
 
 logger = logging.getLogger("piihole")
+
+class SourceIPMiddleware:
+    """Reject requests whose TCP peer address is outside the allowed CIDRs.
+
+    Uses the socket peer address only; X-Forwarded-For is never trusted since
+    any client can forge it.
+    """
+
+    def __init__(self, app, cidrs: tuple[str, ...]) -> None:
+        self.app = app
+        self.networks = [ipaddress.ip_network(c, strict=False) for c in cidrs]
+
+    def _allowed(self, host: str | None) -> bool:
+        try:
+            addr = ipaddress.ip_address(host or "")
+        except ValueError:
+            return False
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+            addr = addr.ipv4_mapped
+        return any(addr in net for net in self.networks)
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        client = scope.get("client")
+        host = client[0] if client else None
+        if self._allowed(host):
+            await self.app(scope, receive, send)
+            return
+        logger.warning("rejected request from %s: outside PIIHOLE_ALLOWED_CIDRS", host)
+        if scope["type"] == "http":
+            await JSONResponse(
+                status_code=403,
+                content={
+                    "error": {
+                        "type": "piihole_forbidden_source",
+                        "message": "source IP not allowed",
+                    }
+                },
+            )(scope, receive, send)
+        else:
+            await send({"type": "websocket.close", "code": 1008})
+
 
 DASHBOARD_DIR = Path(__file__).parent / "dashboard"
 
@@ -163,6 +208,11 @@ def create_app(
         TrustedHostMiddleware,
         allowed_hosts=list(dict.fromkeys([*settings.allowed_hosts, settings.host])),
     )
+    if settings.allowed_cidrs:
+        for cidr in settings.allowed_cidrs:  # fail at startup, not on first request
+            ipaddress.ip_network(cidr, strict=False)
+        # added last so it is the outermost middleware and runs first
+        app.add_middleware(SourceIPMiddleware, cidrs=settings.allowed_cidrs)
     app.state.settings = settings
     app.state.vault = vault
     app.state.audit = audit
