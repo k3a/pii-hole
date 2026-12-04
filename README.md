@@ -105,9 +105,9 @@ marie\s+dubois
 
 - **The audit database never stores full values.** Detected values are masked
   before they are written and everything shown (dashboard, `/api/events`) is
-  masked too: only the first fifth of the value is kept, at most 5 characters,
-  followed by `***` (`sk-ab***`, `jean***`). Short values are almost entirely
-  hidden. The real values live in the proxy's memory only, for as long as it
+  masked too: at most a fifth of the value is kept, as up to 5 leading and up to 2
+  trailing characters around `***` (`sk-ab***x7`, `j***n`). Short values are
+  almost entirely hidden. The real values live in the proxy's memory only, for as long as it
   runs, so restarting it forgets every mapping (clients re-send the whole
   conversation, so nothing is lost). Databases written by earlier versions are
   scrubbed once on startup: old values are masked, the old `mappings` table is
