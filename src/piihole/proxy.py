@@ -76,6 +76,9 @@ HOP_HEADERS = {
     "accept-encoding",
 }
 
+# FastAPI has no wildcard, so list every HTTP method the passthrough must relay.
+ALL_METHODS = ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT"]
+
 RESPONSE_SKIP_HEADERS = {
     "content-encoding",
     "transfer-encoding",
@@ -370,7 +373,7 @@ def create_app(
 
     @app.api_route(
         "/{path:path}",
-        methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+        methods=ALL_METHODS,
     )
     async def passthrough(path: str, request: Request):
         upstream = await app.state.client.request(
