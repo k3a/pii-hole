@@ -95,7 +95,7 @@ def test_transform_response_recurses_into_tool_use_input():
     assert body["content"][0]["input"]["to"] == "[email_1]"
 
 
-def test_transform_response_detokenizes_thinking_blocks():
+def test_transform_response_leaves_thinking_blocks_untouched():
     body = {
         "content": [
             {"type": "thinking", "thinking": "plan for [person_1]", "signature": "sig"},
@@ -103,6 +103,24 @@ def test_transform_response_detokenizes_thinking_blocks():
         ]
     }
     out = transform_response(body, UPPER)
-    assert out["content"][0]["thinking"] == "PLAN FOR [PERSON_1]"
+    assert out["content"][0]["thinking"] == "plan for [person_1]"
     assert out["content"][0]["signature"] == "sig"
     assert out["content"][1]["text"] == "DONE"
+
+
+def test_transform_request_walks_tool_use_input_and_skips_thinking():
+    body = {
+        "messages": [
+            {
+                "role": "assistant",
+                "content": [
+                    {"type": "thinking", "thinking": "abc", "signature": "sig"},
+                    {"type": "tool_use", "id": "t", "name": "n", "input": {"to": "abc", "n": [1, "x"]}},
+                ],
+            }
+        ]
+    }
+    out = transform_request(body, UPPER)
+    blocks = out["messages"][0]["content"]
+    assert blocks[0]["thinking"] == "abc"
+    assert blocks[1]["input"] == {"to": "ABC", "n": [1, "X"]}

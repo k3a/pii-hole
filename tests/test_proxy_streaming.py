@@ -243,7 +243,7 @@ def test_streaming_detokenizes_input_json_delta_split_across_chunks(app_settings
 
 
 @respx.mock
-def test_streaming_detokenizes_thinking_delta(app_settings):
+def test_streaming_leaves_thinking_delta_untouched(app_settings):
     body = sse(
         [
             (
@@ -274,7 +274,7 @@ def test_streaming_detokenizes_thinking_delta(app_settings):
         ]
     )
     raw = prime_vault_then_stream(app_settings, body)
-    assert collect_delta_field(raw, "thinking") == "plan pour Jean Dupont demain"
+    assert collect_delta_field(raw, "thinking") == "plan pour [PERSON_1] demain"
 
 
 @respx.mock

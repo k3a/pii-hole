@@ -272,3 +272,24 @@ def test_upstream_429_relays_retry_after_and_ratelimit_headers(app_settings):
     assert resp.headers["retry-after"] == "42"
     assert resp.headers["anthropic-ratelimit-requests-remaining"] == "0"
     assert "connection" not in resp.headers
+
+
+@respx.mock
+def test_non_json_body_is_forwarded(app_settings):
+    route = respx.post(UPSTREAM).mock(return_value=httpx.Response(400, text="bad"))
+    app = create_app(app_settings, detector=FakeDetector())
+    with TestClient(app) as client:
+        resp = client.post("/v1/messages", content=b"not json")
+    assert resp.status_code == 400
+    assert route.calls.last.request.content == b"not json"
+
+
+@respx.mock
+def test_upstream_connection_error_returns_502(app_settings):
+    respx.post(UPSTREAM).mock(side_effect=httpx.ConnectError("boom"))
+    app = create_app(app_settings, detector=FakeDetector())
+    with TestClient(app) as client:
+        resp = client.post(
+            "/v1/messages", json={"messages": [{"role": "user", "content": "hi"}]}
+        )
+    assert resp.status_code == 502

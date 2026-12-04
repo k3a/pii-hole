@@ -22,7 +22,7 @@ def transform_response(body: dict, transform: Transform) -> dict:
     out = dict(body)
     content = out.get("content")
     if isinstance(content, list):
-        out["content"] = [_response_block(b, transform) for b in content]
+        out["content"] = [_block(b, transform) for b in content]
     return out
 
 
@@ -33,17 +33,6 @@ def _message(message: dict, transform: Transform) -> dict:
         out["content"] = transform(content)
     elif isinstance(content, list):
         out["content"] = [_block(b, transform) for b in content]
-    return out
-
-
-def _response_block(block: object, transform: Transform) -> object:
-    out = _block(block, transform)
-    if not isinstance(out, dict):
-        return out
-    if out.get("type") == "tool_use" and "input" in out:
-        out["input"] = _walk_strings(out["input"], transform)
-    if out.get("type") == "thinking" and isinstance(out.get("thinking"), str):
-        out["thinking"] = transform(out["thinking"])
     return out
 
 
@@ -63,6 +52,10 @@ def _block(block: object, transform: Transform) -> object:
     out = dict(block)
     if isinstance(out.get("text"), str):
         out["text"] = transform(out["text"])
+    # thinking blocks are deliberately left untouched in both directions: their
+    # signature covers the model's original text, which only holds tokens.
+    if out.get("type") == "tool_use" and "input" in out:
+        out["input"] = _walk_strings(out["input"], transform)
     if out.get("type") == "tool_result":
         content = out.get("content")
         if isinstance(content, str):

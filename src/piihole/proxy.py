@@ -90,7 +90,6 @@ RESPONSE_SKIP_HEADERS = {
 DELTA_FIELDS = {
     "text_delta": "text",
     "input_json_delta": "partial_json",
-    "thinking_delta": "thinking",
 }
 
 
@@ -232,6 +231,25 @@ def create_app(
     async def api_events(limit: int = 50, offset: int = 0):
         return await audit.recent(limit=min(limit, 200), offset=offset)
 
+    @app.exception_handler(httpx.RequestError)
+    async def upstream_error(request: Request, exc: httpx.RequestError):
+        logger.warning("upstream request failed: %r", exc)
+        return JSONResponse(
+            status_code=502,
+            content={
+                "error": {
+                    "type": "piihole_upstream_error",
+                    "message": f"Upstream request failed: {type(exc).__name__}",
+                }
+            },
+        )
+
+    async def has_json_object_body(request: Request) -> bool:
+        try:
+            return isinstance(await request.json(), dict)
+        except ValueError:
+            return False
+
     async def anonymize_incoming(request: Request, request_id: str):
         body = await request.json()
         bypassed = False
@@ -281,6 +299,8 @@ def create_app(
 
     @app.post("/v1/messages/count_tokens")
     async def count_tokens(request: Request):
+        if not await has_json_object_body(request):
+            return await forward(request.url.path, request)
         request_id = uuid.uuid4().hex
         payload, extra_headers, error = await anonymize_incoming(request, request_id)
         if error is not None:
@@ -298,6 +318,8 @@ def create_app(
 
     @app.post("/v1/messages")
     async def messages(request: Request):
+        if not await has_json_object_body(request):
+            return await forward(request.url.path, request)
         request_id = uuid.uuid4().hex
         payload, extra_headers, error = await anonymize_incoming(request, request_id)
         if error is not None:
@@ -370,6 +392,10 @@ def create_app(
         methods=ALL_METHODS,
     )
     async def passthrough(path: str, request: Request):
+        return await forward(path, request)
+
+    async def forward(path: str, request: Request):
+        path = path.lstrip("/")
         upstream = await app.state.client.request(
             request.method,
             "/" + path,
