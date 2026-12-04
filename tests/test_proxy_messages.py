@@ -271,3 +271,25 @@ def test_upstream_429_relays_retry_after_and_ratelimit_headers(app_settings):
     assert resp.headers["retry-after"] == "42"
     assert resp.headers["anthropic-ratelimit-requests-remaining"] == "0"
     assert "connection" not in resp.headers
+
+
+@respx.mock
+def test_mapping_survives_proxy_restart(app_settings):
+    respx.post(UPSTREAM).mock(return_value=upstream_reply("ok [EMAIL_1]"))
+    with TestClient(create_app(app_settings, detector=FakeDetector())) as client:
+        client.post(
+            "/v1/messages",
+            json={
+                "model": "m",
+                "messages": [{"role": "user", "content": "jean.dupont@example.com"}],
+            },
+            headers={"x-api-key": "sk-test"},
+        )
+    # fresh process: new empty vault, same DB
+    with TestClient(create_app(app_settings, detector=FakeDetector())) as client:
+        resp = client.post(
+            "/v1/messages",
+            json={"model": "m", "messages": [{"role": "user", "content": "hello"}]},
+            headers={"x-api-key": "sk-test"},
+        )
+    assert resp.json()["content"][0]["text"] == "ok jean.dupont@example.com"

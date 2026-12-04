@@ -19,6 +19,14 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events (ts);
 CREATE INDEX IF NOT EXISTS idx_events_direction_type
     ON events (direction, entity_type);
+CREATE TABLE IF NOT EXISTS mappings (
+    token TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mappings_last_used ON mappings (last_used_at);
 """
 
 
@@ -32,9 +40,12 @@ FAILURE_COUNT_SQL = (
 
 
 class AuditLog:
-    def __init__(self, db_path: str, retention_days: int) -> None:
+    def __init__(
+        self, db_path: str, retention_days: int, mapping_retention_days: int = 90
+    ) -> None:
         self.db_path = db_path
         self.retention_days = retention_days
+        self.mapping_retention_days = mapping_retention_days
         self._db: aiosqlite.Connection | None = None
 
     async def open(self) -> None:
@@ -83,6 +94,38 @@ class AuditLog:
         cursor = await self._db.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
         await self._db.commit()
         return cursor.rowcount
+
+    async def save_mappings(self, rows: list[tuple[str, str, str]]) -> None:
+        """Upsert (token, value, entity_type); refreshes last_used_at."""
+        if not rows:
+            return
+        now = datetime.now(timezone.utc).isoformat()
+        await self._db.executemany(
+            "INSERT INTO mappings (token, value, entity_type, created_at, last_used_at)"
+            " VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT(token) DO UPDATE SET last_used_at = excluded.last_used_at",
+            [(t, v, e, now, now) for t, v, e in rows],
+        )
+        await self._db.commit()
+
+    async def load_mappings(self) -> list[tuple[str, str, str]]:
+        async with self._db.execute(
+            "SELECT token, value, entity_type FROM mappings"
+        ) as cursor:
+            return [(r["token"], r["value"], r["entity_type"]) async for r in cursor]
+
+    async def purge_mappings(self) -> list[str]:
+        """Delete mappings unused for mapping_retention_days; return their tokens."""
+        cutoff = (
+            datetime.now(timezone.utc) - timedelta(days=self.mapping_retention_days)
+        ).isoformat()
+        async with self._db.execute(
+            "SELECT token FROM mappings WHERE last_used_at < ?", (cutoff,)
+        ) as cursor:
+            tokens = [r["token"] async for r in cursor]
+        await self._db.execute("DELETE FROM mappings WHERE last_used_at < ?", (cutoff,))
+        await self._db.commit()
+        return tokens
 
     async def stats(self) -> dict:
         total = (

@@ -98,3 +98,35 @@ async def test_purge_removes_old_rows(tmp_path):
     assert await log.purge() == 1
     assert await log.recent() == []
     await log.close()
+
+
+async def test_mappings_roundtrip_and_purge(tmp_path):
+    log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
+    await log.open()
+    await log.save_mappings(
+        [("[EMAIL_1]", "a@b.fr", "EMAIL_ADDRESS"), ("[PERSON_1]", "Jean", "PERSON")]
+    )
+    assert sorted(await log.load_mappings()) == [
+        ("[EMAIL_1]", "a@b.fr", "EMAIL_ADDRESS"),
+        ("[PERSON_1]", "Jean", "PERSON"),
+    ]
+    await log._db.execute(
+        "UPDATE mappings SET last_used_at = '2000-01-01T00:00:00+00:00'"
+        " WHERE token = '[EMAIL_1]'"
+    )
+    await log._db.commit()
+    assert await log.purge_mappings() == ["[EMAIL_1]"]
+    assert [m[0] for m in await log.load_mappings()] == ["[PERSON_1]"]
+    await log.close()
+
+
+async def test_save_mappings_refreshes_last_used(tmp_path):
+    log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
+    await log.open()
+    row = ("[EMAIL_1]", "a@b.fr", "EMAIL_ADDRESS")
+    await log.save_mappings([row])
+    await log._db.execute("UPDATE mappings SET last_used_at = '2000-01-01T00:00:00+00:00'")
+    await log._db.commit()
+    await log.save_mappings([row])
+    assert await log.purge_mappings() == []
+    await log.close()
