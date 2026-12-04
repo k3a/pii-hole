@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 
 import regex
+
+logger = logging.getLogger("piihole")
 
 # Same engine and flags Presidio compiles patterns with, so a line that loads
 # here is guaranteed to compile there.
@@ -25,6 +28,7 @@ def load_banlist(path: str) -> dict[str, list[str]]:
     """
     directory = Path(path).expanduser()
     if not directory.is_dir():
+        logger.info("banlist: no directory at %s, no custom rules loaded", directory)
         return {}
     banned: dict[str, list[str]] = {}
     for file in sorted(directory.glob("*.txt")):
@@ -34,6 +38,7 @@ def load_banlist(path: str) -> dict[str, list[str]]:
                 f"{file}: file name must be a type like PERSON or CUSTOMER_ID "
                 f"(A-Z, 0-9, _; at most {MAX_TYPE_LEN} chars)"
             )
+        count = 0
         for number, line in enumerate(
             file.read_text(encoding="utf-8").splitlines(), start=1
         ):
@@ -49,4 +54,8 @@ def load_banlist(path: str) -> dict[str, list[str]]:
                     f"{file}:{number}: regex {pattern!r} matches the empty string"
                 )
             banned.setdefault(entity_type, []).append(pattern)
+            count += 1
+        logger.info("banlist: loaded %s (%d rules) as %s", file, count, entity_type)
+    total = sum(len(rules) for rules in banned.values())
+    logger.info("banlist: %d rules loaded from %d files in %s", total, len(banned), directory)
     return banned
