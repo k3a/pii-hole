@@ -97,6 +97,11 @@ marie\s+dubois
   pattern (catastrophic backtracking) aborts detection instead of spinning, so
   the request is rejected in strict mode and otherwise forwarded unmasked with
   `X-Piihole-Bypassed: true`. Keep patterns simple.
+- `examples/banlist/` has ready-made files adapted from
+  [gitleaks](https://github.com/gitleaks/gitleaks) (MIT): `SECRET.txt` with ~60
+  vendor token formats (Slack, GitLab, Stripe, npm, SendGrid, ...) and
+  `PRIVATE_KEY.txt` for PEM blocks. Copy the ones you want into your banlist
+  directory.
 - Override the directory with `PIIHOLE_BANLIST`. It is loaded at startup:
   restart the proxy after editing. In Docker it lives under the same
   read-only `~/.config/piihole` mount as the allowlist.

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from piihole.banlist import load_banlist
@@ -49,3 +51,20 @@ def test_same_type_in_two_spellings_is_merged(tmp_path):
     write(tmp_path, "person.txt", "a1\n")
     write(tmp_path, "PERSON.txt", "b2\n")
     assert load_banlist(str(tmp_path)) == {"PERSON": ["b2", "a1"]}
+
+
+def test_bundled_examples_load_and_match():
+    import regex
+
+    from piihole.banlist import FLAGS
+
+    banned = load_banlist(str(Path(__file__).parent.parent / "examples" / "banlist"))
+    assert {"SECRET", "PRIVATE_KEY"} <= banned.keys()
+
+    def hits(entity_type, text):
+        return any(regex.search(p, text, FLAGS) for p in banned[entity_type])
+
+    assert hits("SECRET", "token xoxb-1234567890-1234567890123-AbCdEfGhIjKlMnOpQrStUvWx")
+    assert hits("SECRET", "key=glpat-abcdefghij0123456789")
+    assert hits("PRIVATE_KEY", "-----BEGIN PRIVATE KEY-----\n" + "A" * 80 + "\n-----END PRIVATE KEY-----")
+    assert not hits("SECRET", "an ordinary sentence about version 1.2.3")

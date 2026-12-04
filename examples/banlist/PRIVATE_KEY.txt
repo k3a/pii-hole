@@ -1,0 +1,7 @@
+# Adapted from gitleaks (MIT, https://github.com/gitleaks/gitleaks), config/gitleaks.toml.
+# Context wrappers and trailing boundary clauses are removed so that only the
+# secret itself is masked. Regenerate or prune freely: one regex per line.
+# PEM private key blocks, header to footer.
+
+# private-key
+-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----[\s\S-]{64,}?KEY(?: BLOCK)?-----
