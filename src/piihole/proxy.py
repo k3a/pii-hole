@@ -175,22 +175,17 @@ def create_app(
     vault: TokenVault | None = None,
 ) -> FastAPI:
     vault = vault or TokenVault()
-    audit = AuditLog(
-        settings.db_path, settings.retention_days, settings.mapping_retention_days
-    )
+    audit = AuditLog(settings.db_path, settings.retention_days)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await audit.open()
         await audit.purge()
-        await audit.purge_mappings()
-        vault.load(await audit.load_mappings())
 
         async def purge_daily():
             while True:
                 await asyncio.sleep(86400)
                 await audit.purge()
-                vault.forget(await audit.purge_mappings())
 
         purge_task = asyncio.create_task(purge_daily())
         app.state.client = httpx.AsyncClient(
@@ -267,7 +262,6 @@ def create_app(
             await audit.record(
                 request_id, d.entity_type, d.value, d.token, d.lang, "request"
             )
-        await audit.save_mappings(vault.drain_dirty())
         extra_headers = {"X-Piihole-Bypassed": "true"} if bypassed else {}
         return payload, extra_headers, None
 

@@ -52,28 +52,3 @@ def test_token_re_matches_all_labels():
     assert not TOKEN_RE.fullmatch("[foo_1]")
     assert not TOKEN_RE.fullmatch("[FOO]")
     assert not TOKEN_RE.fullmatch("[PERSON_]")
-
-
-def test_load_resumes_counters_and_resolves():
-    vault = TokenVault()
-    vault.load([("[PERSON_3]", "Jean Dupont", "PERSON")])
-    assert vault.resolve("[PERSON_3]") == "Jean Dupont"
-    assert vault.tokenize("Jean Dupont", "PERSON") == "[PERSON_3]"
-    assert vault.tokenize("Marie Curie", "PERSON") == "[PERSON_4]"
-
-
-def test_drain_dirty_covers_new_and_reused_tokens_once():
-    vault = TokenVault()
-    vault.tokenize("a@b.fr", "EMAIL_ADDRESS")
-    assert vault.drain_dirty() == [("[EMAIL_1]", "a@b.fr", "EMAIL_ADDRESS")]
-    assert vault.drain_dirty() == []
-    vault.tokenize("a@b.fr", "EMAIL_ADDRESS")
-    assert len(vault.drain_dirty()) == 1
-
-
-def test_forget_drops_token_but_keeps_counter():
-    vault = TokenVault()
-    token = vault.tokenize("a@b.fr", "EMAIL_ADDRESS")
-    vault.forget([token])
-    assert vault.resolve(token) is None
-    assert vault.tokenize("a@b.fr", "EMAIL_ADDRESS") == "[EMAIL_2]"

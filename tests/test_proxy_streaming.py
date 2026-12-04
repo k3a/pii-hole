@@ -4,6 +4,7 @@ import httpx
 import respx
 from fastapi.testclient import TestClient
 
+from piihole.masking import mask_value
 from piihole.proxy import create_app
 
 from conftest import FakeDetector
@@ -193,8 +194,8 @@ def test_streaming_records_response_restorations(app_settings):
     rows = asyncio.run(read())
     responses = [r for r in rows if r["direction"] == "response"]
     assert {(r["entity_type"], r["value"], r["token"]) for r in responses} == {
-        ("EMAIL_ADDRESS", "jean.dupont@example.com", "[EMAIL_1]"),
-        ("PERSON", "Jean Dupont", "[PERSON_1]"),
+        ("EMAIL_ADDRESS", mask_value("jean.dupont@example.com"), "[EMAIL_1]"),
+        ("PERSON", mask_value("Jean Dupont"), "[PERSON_1]"),
     }
 
 

@@ -12,7 +12,6 @@ class Settings:
     strict: bool = False
     db_path: str = "./piihole.db"
     retention_days: int = 30
-    mapping_retention_days: int = 90
     detection_timeout: float = 2.0
     allowlist_path: str = "~/.config/piihole/allowlist.txt"
     banlist_path: str = "~/.config/piihole/banlist"
@@ -28,11 +27,6 @@ class Settings:
             strict=os.getenv("PIIHOLE_STRICT", "0") == "1",
             db_path=os.getenv("PIIHOLE_DB_PATH", cls.db_path),
             retention_days=int(os.getenv("PIIHOLE_RETENTION_DAYS", str(cls.retention_days))),
-            mapping_retention_days=int(
-                os.getenv(
-                    "PIIHOLE_MAPPING_RETENTION_DAYS", str(cls.mapping_retention_days)
-                )
-            ),
             detection_timeout=float(
                 os.getenv("PIIHOLE_DETECTION_TIMEOUT", str(cls.detection_timeout))
             ),

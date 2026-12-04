@@ -24,12 +24,9 @@ Show what the proxy has masked, reading its audit trail.
    Render a compact table with columns: Time (the `ts`, trimmed to `YYYY-MM-DD HH:MM:SS`),
    Type (`entity_type`), Value, Token, Dir (`direction`: `request` = masked on the
    way out, `response` = restored on the way back).
-   - **Show the full `value` for PII types** (PERSON, EMAIL_ADDRESS, PHONE_NUMBER,
-     IP_ADDRESS, IBAN_CODE, CREDIT_CARD) — that is the point, so the user sees
-     exactly what was removed.
-   - **Truncate `value` for `entity_type == "SECRET"`** to the first 4 characters
-     followed by `…`, so API keys / tokens / passwords are not re-exposed in clear
-     in this conversation.
+   - Show `value` exactly as the API returns it. pii-hole masks every value before
+     storing it (a short prefix followed by `***`), so this is already safe to
+     display; never try to reconstruct or guess the hidden part.
    - Rows with `entity_type == "DETECTION_FAILURE"` are bypass events: show them as
      `DETECTION_FAILURE` with the reason in place of a value, no token.
 4. If the array is empty, tell the user nothing has been redacted yet.
@@ -37,4 +34,4 @@ Show what the proxy has masked, reading its audit trail.
    (rendered in French for the user):
    `Historique complet : http://127.0.0.1:8055/dashboard`
 
-Never print a full SECRET value. Never print API keys from the environment.
+Never print API keys from the environment.

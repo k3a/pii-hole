@@ -103,11 +103,16 @@ marie\s+dubois
 
 ## Security caveats
 
-- **The audit database contains real PII and secrets.** Every masked value is
-  stored in clear in the SQLite file (`/data/piihole.db` in Docker, `./piihole.db`
-  otherwise) so you can review what was sent. The file is created `chmod 600`;
-  keep the `/data` volume private, exclude it from backups you share, and wipe
-  it when you no longer need the trail.
+- **The audit database never stores full values.** Detected values are masked
+  before they are written and everything shown (dashboard, `/api/events`) is
+  masked too: only the first fifth of the value is kept, at most 5 characters,
+  followed by `***` (`sk-ab***`, `jean***`). Short values are almost entirely
+  hidden. The real values live in the proxy's memory only, for as long as it
+  runs, so restarting it forgets every mapping (clients re-send the whole
+  conversation, so nothing is lost). Databases written by earlier versions are
+  scrubbed once on startup: old values are masked, the old `mappings` table is
+  dropped and the file is compacted. Still keep the `/data` volume private: the
+  masked prefixes, tokens and timestamps are a trail of what you sent.
 - **pii-hole reduces exposure, it does not guarantee zero leakage.** Detection
   relies on regex patterns and checksums (no NER): names are only masked if you
   list them in the banlist, and unusual formats can be missed. Treat it as a

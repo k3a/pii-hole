@@ -4,6 +4,7 @@ import httpx
 import respx
 from fastapi.testclient import TestClient
 
+from piihole.masking import mask_value
 from piihole.proxy import create_app
 
 from conftest import FailingDetector, FakeDetector
@@ -80,7 +81,7 @@ def test_audit_records_masked_values(app_settings):
 
     rows = asyncio.run(read())
     assert len(rows) == 1
-    assert rows[0]["value"] == "jean.dupont@example.com"
+    assert rows[0]["value"] == mask_value("jean.dupont@example.com")
     assert rows[0]["token"] == "[EMAIL_1]"
     assert rows[0]["direction"] == "request"
 
@@ -107,8 +108,8 @@ def test_audit_records_response_restorations(app_settings):
     rows = read_audit(app_settings)
     responses = [r for r in rows if r["direction"] == "response"]
     assert {(r["entity_type"], r["value"], r["token"]) for r in responses} == {
-        ("EMAIL_ADDRESS", "jean.dupont@example.com", "[EMAIL_1]"),
-        ("PERSON", "Jean Dupont", "[PERSON_1]"),
+        ("EMAIL_ADDRESS", mask_value("jean.dupont@example.com"), "[EMAIL_1]"),
+        ("PERSON", mask_value("Jean Dupont"), "[PERSON_1]"),
     }
 
 
@@ -271,25 +272,3 @@ def test_upstream_429_relays_retry_after_and_ratelimit_headers(app_settings):
     assert resp.headers["retry-after"] == "42"
     assert resp.headers["anthropic-ratelimit-requests-remaining"] == "0"
     assert "connection" not in resp.headers
-
-
-@respx.mock
-def test_mapping_survives_proxy_restart(app_settings):
-    respx.post(UPSTREAM).mock(return_value=upstream_reply("ok [EMAIL_1]"))
-    with TestClient(create_app(app_settings, detector=FakeDetector())) as client:
-        client.post(
-            "/v1/messages",
-            json={
-                "model": "m",
-                "messages": [{"role": "user", "content": "jean.dupont@example.com"}],
-            },
-            headers={"x-api-key": "sk-test"},
-        )
-    # fresh process: new empty vault, same DB
-    with TestClient(create_app(app_settings, detector=FakeDetector())) as client:
-        resp = client.post(
-            "/v1/messages",
-            json={"model": "m", "messages": [{"role": "user", "content": "hello"}]},
-            headers={"x-api-key": "sk-test"},
-        )
-    assert resp.json()["content"][0]["text"] == "ok jean.dupont@example.com"

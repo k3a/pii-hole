@@ -5,6 +5,14 @@ from datetime import datetime, timedelta, timezone
 
 import aiosqlite
 
+from .masking import mask_value
+
+# Bumped when stored data needs a one-time fix-up; see AuditLog._migrate.
+SCHEMA_VERSION = 1
+
+# DETECTION_FAILURE rows hold the exception text, not a detected value.
+FAILURE_TYPE = "DETECTION_FAILURE"
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -19,14 +27,6 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events (ts);
 CREATE INDEX IF NOT EXISTS idx_events_direction_type
     ON events (direction, entity_type);
-CREATE TABLE IF NOT EXISTS mappings (
-    token TEXT PRIMARY KEY,
-    value TEXT NOT NULL,
-    entity_type TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    last_used_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_mappings_last_used ON mappings (last_used_at);
 """
 
 
@@ -40,12 +40,9 @@ FAILURE_COUNT_SQL = (
 
 
 class AuditLog:
-    def __init__(
-        self, db_path: str, retention_days: int, mapping_retention_days: int = 90
-    ) -> None:
+    def __init__(self, db_path: str, retention_days: int) -> None:
         self.db_path = db_path
         self.retention_days = retention_days
-        self.mapping_retention_days = mapping_retention_days
         self._db: aiosqlite.Connection | None = None
 
     async def open(self) -> None:
@@ -54,6 +51,30 @@ class AuditLog:
         await self._db.executescript(SCHEMA)
         await self._db.commit()
         os.chmod(self.db_path, 0o600)
+        await self._migrate()
+
+    async def _migrate(self) -> None:
+        """Scrub what older versions stored in clear, once.
+
+        Version 0 kept every detected value verbatim in `events` and, in a
+        `mappings` table, every token's full value for 90 days. Neither is
+        kept any more, so the table is dropped and old values are masked, then
+        VACUUM rewrites the file so the clear text does not linger in free pages.
+        """
+        async with self._db.execute("PRAGMA user_version") as cursor:
+            version = (await cursor.fetchone())[0]
+        if version >= SCHEMA_VERSION:
+            return
+        await self._db.execute("DROP TABLE IF EXISTS mappings")
+        async with self._db.execute(
+            "SELECT id, value FROM events WHERE entity_type != ? AND value IS NOT NULL",
+            (FAILURE_TYPE,),
+        ) as cursor:
+            masked = [(mask_value(row["value"]), row["id"]) async for row in cursor]
+        await self._db.executemany("UPDATE events SET value = ? WHERE id = ?", masked)
+        await self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        await self._db.commit()
+        await self._db.execute("VACUUM")
 
     async def close(self) -> None:
         if self._db is not None:
@@ -61,6 +82,19 @@ class AuditLog:
             self._db = None
 
     async def record(
+        self,
+        request_id: str,
+        entity_type: str,
+        value: str,
+        token: str,
+        lang: str | None,
+        direction: str,
+    ) -> None:
+        # The one place a detected value reaches the database: callers pass the
+        # real value and it is masked here, so no call site can forget.
+        await self._insert(request_id, entity_type, mask_value(value), token, lang, direction)
+
+    async def _insert(
         self,
         request_id: str,
         entity_type: str,
@@ -85,7 +119,7 @@ class AuditLog:
         await self._db.commit()
 
     async def record_failure(self, request_id: str, reason: str) -> None:
-        await self.record(request_id, "DETECTION_FAILURE", reason, "", None, "request")
+        await self._insert(request_id, FAILURE_TYPE, reason, "", None, "request")
 
     async def purge(self) -> int:
         cutoff = (
@@ -94,38 +128,6 @@ class AuditLog:
         cursor = await self._db.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
         await self._db.commit()
         return cursor.rowcount
-
-    async def save_mappings(self, rows: list[tuple[str, str, str]]) -> None:
-        """Upsert (token, value, entity_type); refreshes last_used_at."""
-        if not rows:
-            return
-        now = datetime.now(timezone.utc).isoformat()
-        await self._db.executemany(
-            "INSERT INTO mappings (token, value, entity_type, created_at, last_used_at)"
-            " VALUES (?, ?, ?, ?, ?)"
-            " ON CONFLICT(token) DO UPDATE SET last_used_at = excluded.last_used_at",
-            [(t, v, e, now, now) for t, v, e in rows],
-        )
-        await self._db.commit()
-
-    async def load_mappings(self) -> list[tuple[str, str, str]]:
-        async with self._db.execute(
-            "SELECT token, value, entity_type FROM mappings"
-        ) as cursor:
-            return [(r["token"], r["value"], r["entity_type"]) async for r in cursor]
-
-    async def purge_mappings(self) -> list[str]:
-        """Delete mappings unused for mapping_retention_days; return their tokens."""
-        cutoff = (
-            datetime.now(timezone.utc) - timedelta(days=self.mapping_retention_days)
-        ).isoformat()
-        async with self._db.execute(
-            "SELECT token FROM mappings WHERE last_used_at < ?", (cutoff,)
-        ) as cursor:
-            tokens = [r["token"] async for r in cursor]
-        await self._db.execute("DELETE FROM mappings WHERE last_used_at < ?", (cutoff,))
-        await self._db.commit()
-        return tokens
 
     async def stats(self) -> dict:
         total = (

@@ -1,7 +1,10 @@
 import os
+import sqlite3
 import stat
 
-from piihole.audit import FAILURE_COUNT_SQL, AuditLog
+from piihole.masking import mask_value
+from piihole.masking import mask_value
+from piihole.audit import FAILURE_COUNT_SQL, SCHEMA_VERSION, AuditLog
 
 
 async def test_record_and_recent(tmp_path):
@@ -12,7 +15,7 @@ async def test_record_and_recent(tmp_path):
     rows = await log.recent(limit=10)
     assert len(rows) == 2
     assert rows[0]["entity_type"] == "PERSON"
-    assert rows[0]["value"] == "Jean Dupont"
+    assert rows[0]["value"] == mask_value("Jean Dupont")
     assert rows[0]["direction"] == "request"
     await log.close()
 
@@ -100,33 +103,86 @@ async def test_purge_removes_old_rows(tmp_path):
     await log.close()
 
 
-async def test_mappings_roundtrip_and_purge(tmp_path):
-    log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
-    await log.open()
-    await log.save_mappings(
-        [("[EMAIL_1]", "a@b.fr", "EMAIL_ADDRESS"), ("[PERSON_1]", "Jean", "PERSON")]
-    )
-    assert sorted(await log.load_mappings()) == [
-        ("[EMAIL_1]", "a@b.fr", "EMAIL_ADDRESS"),
-        ("[PERSON_1]", "Jean", "PERSON"),
-    ]
-    await log._db.execute(
-        "UPDATE mappings SET last_used_at = '2000-01-01T00:00:00+00:00'"
-        " WHERE token = '[EMAIL_1]'"
-    )
-    await log._db.commit()
-    assert await log.purge_mappings() == ["[EMAIL_1]"]
-    assert [m[0] for m in await log.load_mappings()] == ["[PERSON_1]"]
-    await log.close()
+CLEAR_KEY = "sk-" + "live" + "Q7x2" * 6
 
 
-async def test_save_mappings_refreshes_last_used(tmp_path):
+async def test_full_value_never_reaches_the_database_file(tmp_path):
+    path = tmp_path / "audit.db"
+    log = AuditLog(str(path), retention_days=30)
+    await log.open()
+    await log.record("r1", "SECRET", CLEAR_KEY, "sk-1234567890abcdefghijklmnopqrstuvwxyzABCDEF1234", None, "request")
+    await log.record("r1", "SECRET", CLEAR_KEY, "sk-1234567890abcdefghijklmnopqrstuvwxyzABCDEF1234", None, "response")
+    rows = await log.recent()
+    await log.close()
+    assert {row["value"] for row in rows} == {mask_value(CLEAR_KEY)}
+    raw = path.read_bytes()
+    assert CLEAR_KEY.encode() not in raw
+    assert CLEAR_KEY[8:].encode() not in raw
+
+
+async def test_detection_failure_reason_stays_readable(tmp_path):
     log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
     await log.open()
-    row = ("[EMAIL_1]", "a@b.fr", "EMAIL_ADDRESS")
-    await log.save_mappings([row])
-    await log._db.execute("UPDATE mappings SET last_used_at = '2000-01-01T00:00:00+00:00'")
-    await log._db.commit()
-    await log.save_mappings([row])
-    assert await log.purge_mappings() == []
+    await log.record_failure("r1", "TimeoutError()")
+    [row] = await log.recent()
     await log.close()
+    assert row["entity_type"] == "DETECTION_FAILURE"
+    assert row["value"] == "TimeoutError()"
+
+
+def make_legacy_db(path):
+    db = sqlite3.connect(path)
+    db.executescript(
+        """
+        CREATE TABLE events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL,
+            request_id TEXT NOT NULL, entity_type TEXT NOT NULL, value TEXT,
+            token TEXT, lang TEXT, direction TEXT NOT NULL);
+        CREATE TABLE mappings (
+            token TEXT PRIMARY KEY, value TEXT NOT NULL, entity_type TEXT NOT NULL,
+            created_at TEXT NOT NULL, last_used_at TEXT NOT NULL);
+        """
+    )
+    now = "2026-12-01T00:00:00+00:00"
+    db.execute(
+        "INSERT INTO events (ts, request_id, entity_type, value, token, lang, direction)"
+        " VALUES (?, 'r1', 'SECRET', ?, 'sk-1234567890abcdefghijklmnopqrstuvwxyzABCDEF1234', 'en', 'request')",
+        (now, CLEAR_KEY),
+    )
+    db.execute(
+        "INSERT INTO events (ts, request_id, entity_type, value, token, lang, direction)"
+        " VALUES (?, 'r2', 'DETECTION_FAILURE', 'TimeoutError()', '', NULL, 'request')",
+        (now,),
+    )
+    db.execute(
+        "INSERT INTO mappings VALUES ('sk-1234567890abcdefghijklmnopqrstuvwxyzABCDEF1234', ?, 'SECRET', ?, ?)",
+        (CLEAR_KEY, now, now),
+    )
+    db.commit()
+    db.close()
+
+
+async def test_legacy_database_is_scrubbed_once(tmp_path):
+    path = tmp_path / "audit.db"
+    make_legacy_db(path)
+    assert CLEAR_KEY.encode() in path.read_bytes()
+
+    log = AuditLog(str(path), retention_days=30)
+    await log.open()
+    rows = {row["entity_type"]: row["value"] for row in await log.recent()}
+    assert rows == {"SECRET": mask_value(CLEAR_KEY), "DETECTION_FAILURE": "TimeoutError()"}
+    tables = {
+        r[0] async for r in await log._db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    assert "mappings" not in tables
+    await log.close()
+    assert CLEAR_KEY.encode() not in path.read_bytes()
+    assert CLEAR_KEY[8:].encode() not in path.read_bytes()
+
+    # A second start must not mask the already masked values again.
+    log = AuditLog(str(path), retention_days=30)
+    await log.open()
+    rows = {row["entity_type"]: row["value"] for row in await log.recent()}
+    await log.close()
+    assert rows["SECRET"] == mask_value(CLEAR_KEY)
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION

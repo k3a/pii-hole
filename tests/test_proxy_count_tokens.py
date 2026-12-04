@@ -5,6 +5,7 @@ import httpx
 import respx
 from fastapi.testclient import TestClient
 
+from piihole.masking import mask_value
 from piihole.proxy import create_app
 
 from conftest import FailingDetector, FakeDetector
@@ -63,8 +64,8 @@ def test_count_tokens_records_request_audit(app_settings):
     rows = asyncio.run(read())
     assert {row["direction"] for row in rows} == {"request"}
     assert {row["value"] for row in rows} == {
-        "jean.dupont@example.com",
-        "Jean Dupont",
+        mask_value("jean.dupont@example.com"),
+        mask_value("Jean Dupont"),
     }
 
 

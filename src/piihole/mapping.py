@@ -29,7 +29,6 @@ class TokenVault:
         self._by_token: dict[str, str] = {}
         self._entity_by_token: dict[str, str] = {}
         self._counters: dict[str, int] = defaultdict(int)
-        self._dirty: set[str] = set()
         self._lock = Lock()
 
     def tokenize(self, value: str, entity_type: str) -> str:
@@ -42,45 +41,7 @@ class TokenVault:
                 self._by_value[value] = token
                 self._by_token[token] = value
                 self._entity_by_token[token] = entity_type
-            self._dirty.add(token)
             return token
-
-    def load(self, rows: list[tuple[str, str, str]]) -> None:
-        """Restore persisted (token, value, entity_type) rows.
-
-        Counters resume after the highest persisted number per label so new
-        tokens never collide with restored ones.
-        """
-        with self._lock:
-            for token, value, entity_type in rows:
-                if TOKEN_RE.fullmatch(token) is None:
-                    continue
-                label, _, number = token[1:-1].rpartition("_")
-                self._by_value[value] = token
-                self._by_token[token] = value
-                self._entity_by_token[token] = entity_type
-                self._counters[label] = max(self._counters[label], int(number))
-
-    def drain_dirty(self) -> list[tuple[str, str, str]]:
-        """Return (token, value, entity_type) for tokens created or reused
-        since the last drain, so the caller can persist / refresh them."""
-        with self._lock:
-            tokens, self._dirty = self._dirty, set()
-            return [
-                (t, self._by_token[t], self._entity_by_token[t])
-                for t in tokens
-                if t in self._by_token
-            ]
-
-    def forget(self, tokens: list[str]) -> None:
-        """Drop tokens from memory (counters are kept, numbers are not reused)."""
-        with self._lock:
-            for token in tokens:
-                value = self._by_token.pop(token, None)
-                if value is not None:
-                    self._by_value.pop(value, None)
-                self._entity_by_token.pop(token, None)
-                self._dirty.discard(token)
 
     def resolve(self, token: str) -> str | None:
         return self._by_token.get(token)
