@@ -9,7 +9,7 @@ HEALTH_URL="${PIIHOLE_HEALTH_URL:-http://127.0.0.1:${PORT}/health}"
 STATS_URL="${PIIHOLE_STATS_URL:-http://127.0.0.1:${PORT}/api/stats}"
 BASE="${ANTHROPIC_BASE_URL:-}"
 AUTOSTART="${PIIHOLE_AUTOSTART:-1}"
-IMAGE="ghcr.io/jeremiesamson/pii-hole"
+IMAGE="ghcr.io/k3a/piihole:latest"
 
 emit() {
   jq -nc --arg ctx "$1" --arg sys "$1" \

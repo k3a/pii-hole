@@ -14,10 +14,10 @@ Launch the local pii-hole proxy and tell the user how to route traffic through i
 2. Detect a launcher and start it in the background:
    - If a container named `piihole` exists (`docker ps -a --format '{{.Names}}' | grep -qx piihole`): `docker start piihole`
    - Else if `command -v piihole` succeeds: `nohup piihole serve >/tmp/piihole.log 2>&1 &`
-   - Else if a Docker image is available (`docker image inspect piihole` or `docker image inspect ghcr.io/jeremiesamson/pii-hole` succeeds):
+   - Else if a Docker image is available (`docker image inspect piihole` or `docker image inspect ghcr.io/k3a/piihole:latest` succeeds):
      `docker run -d --name piihole --restart unless-stopped -p 127.0.0.1:8055:8055 -v piihole-data:/data <image>`
    - Else: tell the user pii-hole is not installed and show both options
-     (`pipx install piihole` or `docker run ghcr.io/jeremiesamson/pii-hole`), then stop.
+     (`pipx install piihole` or `docker run ghcr.io/k3a/piihole:latest`), then stop.
 3. Poll `http://127.0.0.1:${PIIHOLE_PORT:-8055}/health` until it returns
    `"detector_ready": true` (first start loads spaCy models, allow up to ~90 s).
 4. Tell the user to route Claude Code through the proxy by exporting, in their shell:

@@ -1,17 +1,11 @@
-.PHONY: install models test serve docker-build
+BUILDSTAMP := $(shell date -I)-$(shell git rev-parse --short HEAD)
+IMAGE := ghcr.io/k3a/piihole
 
-install:
-	pip install -e ".[dev]"
+.PHONY: docker push test up
 
-models:
-	python -m spacy download fr_core_news_lg
-	python -m spacy download en_core_web_lg
+docker:
+	docker build --platform linux/amd64 -t $(IMAGE):$(BUILDSTAMP) -t $(IMAGE):latest -f Dockerfile .
 
-test:
-	pytest -v
-
-serve:
-	piihole serve
-
-docker-build:
-	docker build -t piihole .
+push: docker
+	docker push $(IMAGE):$(BUILDSTAMP)
+	docker push $(IMAGE):latest

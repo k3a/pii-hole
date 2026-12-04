@@ -26,7 +26,7 @@ the real detected values. Publishing the port on all interfaces would hand
 them to your whole network:
 
     docker run -d --name piihole --restart unless-stopped \
-      -p 127.0.0.1:8055:8055 -v piihole-data:/data ghcr.io/jeremiesamson/pii-hole
+      -p 127.0.0.1:8055:8055 -v piihole-data:/data ghcr.io/k3a/piihole:latest
 
 The bundled `docker-compose.yml` already uses `127.0.0.1:8055:8055`.
 
