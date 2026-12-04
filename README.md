@@ -12,7 +12,7 @@ request body it actually received. Reproduce it with `docs/demo/run.sh`.
 
 ## Quick start
 
-    make install models
+    pip install .
     piihole serve
     ANTHROPIC_BASE_URL=http://127.0.0.1:8055 claude
 
@@ -32,8 +32,8 @@ The bundled `docker-compose.yml` already uses `127.0.0.1:8055:8055`.
 
 ## Allowlist
 
-pii-hole ships a built-in allowlist of technical terms that NER models
-commonly mistake for person names (Docker, Token, Skill, ...). You can
+pii-hole ships a built-in allowlist of technical terms that detectors
+commonly mistake for personal data (Docker, Token, Skill, ...). You can
 extend it with your own file, Pi-hole style:
 
 ```
@@ -42,9 +42,10 @@ Hugo
 Claude
 ```
 
-- Matching is exact and case-insensitive on the detected value. A model that
-  widens a span beyond the term ("de Marie Dubois est prêt") will not match,
-  so the allowlist helps most on terms detected on their own.
+- Matching is exact and case-insensitive on the detected value. A detected
+  span wider than the term (a banlist regex that also grabs the words around
+  it) will not match, so the allowlist helps most on terms detected on their
+  own.
 - Applies to every entity type except SECRET: API keys and passwords are
   never allowlistable, even if listed.
 - The built-in list deliberately excludes terms that collide with real
@@ -57,9 +58,48 @@ Claude
   container only ever sees the built-in list.
 - The list is loaded at startup: restart the proxy after editing.
 
-PERSON spans containing characters impossible in a real name
-(`` | ` < > = { } [ ] ( ) # * _ @ / \ + ``, digits, newlines) are also
-dropped, which removes most markdown/code false positives.
+## Banlist
+
+Names are **not** detected automatically: NER-based person detection flagged
+too much ordinary text, so it was removed. To mask people (or anything else
+the built-in detectors miss), list regexes in a banlist directory next to the
+allowlist, one file per entity type:
+
+```
+~/.config/piihole/banlist/
+├── PERSON.txt        # built-in type, empty by default
+├── IP_ADDRESS.txt    # added on top of the built-in detector
+└── CUSTOMER_ID.txt   # a type you invent
+```
+
+```
+# ~/.config/piihole/banlist/PERSON.txt — one regex per line
+marie\s+dubois
+\bjean-luc\b
+```
+
+- Files are named `<TYPE>.txt`. Built-in types are `PERSON`, `EMAIL_ADDRESS`,
+  `PHONE_NUMBER`, `IP_ADDRESS`, `IBAN_CODE`, `CREDIT_CARD` and `SECRET`; any
+  other name (letters, digits, `_`, up to 32 chars) defines a new type whose
+  token is `[CUSTOMER_ID_1]` and which appears under that name in the dashboard.
+- Each line is a regular expression (Python `regex` syntax), always
+  **case-insensitive**. Plain keywords work too, since a keyword is a regex;
+  escape regex metacharacters (`\.`, `\(`) when you mean them literally.
+  Use `\b` for whole-word matches, otherwise `ann` also matches inside "Joanna".
+- Blank lines and lines starting with `#` are skipped. `#` elsewhere is part
+  of the regex, and surrounding whitespace on a line is trimmed (use `\s` or
+  `[ ]` for significant spaces).
+- A regex that is invalid or can match the empty string stops the proxy at
+  startup with the file and line, rather than being silently ignored.
+- Matches are added to the built-in detectors. The allowlist still wins over
+  them, except for `SECRET`.
+- All banlist regexes share the `PIIHOLE_DETECTION_TIMEOUT` budget. A runaway
+  pattern (catastrophic backtracking) aborts detection instead of spinning, so
+  the request is rejected in strict mode and otherwise forwarded unmasked with
+  `X-Piihole-Bypassed: true`. Keep patterns simple.
+- Override the directory with `PIIHOLE_BANLIST`. It is loaded at startup:
+  restart the proxy after editing. In Docker it lives under the same
+  read-only `~/.config/piihole` mount as the allowlist.
 
 ## Security caveats
 
@@ -69,9 +109,9 @@ dropped, which removes most markdown/code false positives.
   keep the `/data` volume private, exclude it from backups you share, and wipe
   it when you no longer need the trail.
 - **pii-hole reduces exposure, it does not guarantee zero leakage.** Detection
-  relies on NER models and regex patterns; false negatives happen, especially
-  on unusual names, formats, or languages other than French and English. Treat
-  it as a safety net, not as a compliance boundary.
+  relies on regex patterns and checksums (no NER): names are only masked if you
+  list them in the banlist, and unusual formats can be missed. Treat it as a
+  safety net, not as a compliance boundary.
 
 ## Claude Code plugin
 
@@ -90,7 +130,7 @@ The repo ships a Claude Code plugin that wraps the proxy:
   starts it for you (existing Docker container, `piihole serve`, or a fresh
   `docker run`) and waits up to 15 s for it to come up. Set
   `PIIHOLE_AUTOSTART=0` to disable the auto-start.
-- While the proxy is configured but unreachable (still loading models, Docker
+- While the proxy is configured but unreachable (still starting, Docker
   daemon down), your prompts are blocked with an explanation instead of
   failing with a connection error, so nothing leaves unprotected.
 

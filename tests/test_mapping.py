@@ -48,7 +48,9 @@ def test_detokenize_reports_each_restoration():
 def test_token_re_matches_all_labels():
     for label in ("PERSON", "EMAIL", "PHONE", "IP", "IBAN", "CARD", "SECRET"):
         assert TOKEN_RE.fullmatch(f"[{label}_12]")
-    assert not TOKEN_RE.fullmatch("[FOO_1]")
+    assert TOKEN_RE.fullmatch("[CUSTOMER_ID_12]")
+    assert not TOKEN_RE.fullmatch("[foo_1]")
+    assert not TOKEN_RE.fullmatch("[FOO]")
     assert not TOKEN_RE.fullmatch("[PERSON_]")
 
 

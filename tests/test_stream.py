@@ -45,7 +45,7 @@ def test_flush_releases_pending_suffix():
 
 def test_oversized_bracket_run_is_released():
     detok = StreamDetokenizer(make_vault())
-    text = "tableau [" + "A" * 40
+    text = "tableau [" + "A" * 60
     assert detok.feed(text) == text
 
 

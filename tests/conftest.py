@@ -10,7 +10,9 @@ from piihole.mapping import TokenVault
 @pytest.fixture(scope="session")
 def detector() -> Detector:
     settings = replace(
-        Settings.from_env(), allowlist_path="/nonexistent/piihole-allowlist.txt"
+        Settings.from_env(),
+        allowlist_path="/nonexistent/piihole-allowlist.txt",
+        banlist_path="/nonexistent/piihole-banlist",
     )
     return Detector(settings)
 

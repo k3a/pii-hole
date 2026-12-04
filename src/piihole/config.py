@@ -13,11 +13,9 @@ class Settings:
     db_path: str = "./piihole.db"
     retention_days: int = 30
     mapping_retention_days: int = 90
-    languages: tuple[str, ...] = ("fr", "en")
-    model_fr: str = "fr_core_news_lg"
-    model_en: str = "en_core_web_lg"
     detection_timeout: float = 2.0
     allowlist_path: str = "~/.config/piihole/allowlist.txt"
+    banlist_path: str = "~/.config/piihole/banlist"
     allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1", "[::1]")
     allowed_cidrs: tuple[str, ...] = ()
 
@@ -35,17 +33,11 @@ class Settings:
                     "PIIHOLE_MAPPING_RETENTION_DAYS", str(cls.mapping_retention_days)
                 )
             ),
-            languages=tuple(
-                lang.strip()
-                for lang in os.getenv("PIIHOLE_LANGUAGES", ",".join(cls.languages)).split(",")
-                if lang.strip()
-            ),
-            model_fr=os.getenv("PIIHOLE_MODEL_FR", cls.model_fr),
-            model_en=os.getenv("PIIHOLE_MODEL_EN", cls.model_en),
             detection_timeout=float(
                 os.getenv("PIIHOLE_DETECTION_TIMEOUT", str(cls.detection_timeout))
             ),
             allowlist_path=os.getenv("PIIHOLE_ALLOWLIST", cls.allowlist_path),
+            banlist_path=os.getenv("PIIHOLE_BANLIST", cls.banlist_path),
             allowed_hosts=tuple(
                 host.strip()
                 for host in os.getenv(

@@ -5,8 +5,9 @@ import re
 
 from .mapping import TOKEN_RE, OnRestore, TokenVault
 
-MAX_TOKEN_LEN = 24
-_PARTIAL_RE = re.compile(r"\[[A-Z]{0,6}(?:_\d{0,10})?$")
+# "[" + a label of at most banlist.MAX_TYPE_LEN chars + "_" + digits + "]".
+MAX_TOKEN_LEN = 48
+_PARTIAL_RE = re.compile(r"\[(?:[A-Z][A-Z0-9_]*)?$")
 
 
 class JsonFragmentVault:

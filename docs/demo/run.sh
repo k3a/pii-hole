@@ -2,7 +2,7 @@
 # Regenerates docs/demo/demo.gif from docs/demo/demo.tape.
 #
 # Needs vhs and ttyd on PATH (https://github.com/charmbracelet/vhs), plus the
-# project venv with the spaCy models installed (make install models).
+# project venv.
 #
 # The recording talks to a stand-in upstream rather than api.anthropic.com, so
 # it needs no API key and spends nothing. The anonymization itself is the real
@@ -30,7 +30,7 @@ sleep 2
 PIIHOLE_UPSTREAM=http://127.0.0.1:9999 PIIHOLE_DB_PATH="$WORK/demo.db" \
   setsid nohup .venv/bin/piihole serve > "$WORK/proxy.log" 2>&1 < /dev/null &
 
-echo "waiting for the detector to load its models..."
+echo "waiting for the proxy to come up..."
 for _ in $(seq 1 90); do
   curl -sf -o /dev/null http://127.0.0.1:8055/health && break
   sleep 2

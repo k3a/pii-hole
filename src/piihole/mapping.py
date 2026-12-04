@@ -17,7 +17,10 @@ ENTITY_LABELS: dict[str, str] = {
     "SECRET": "SECRET",
 }
 
-TOKEN_RE = re.compile(r"\[(?:" + "|".join(set(ENTITY_LABELS.values())) + r")_\d+\]")
+# Types from the user banlist have no entry above and use their own name as the
+# label, so a token is any "[LABEL_N]". Restoring only touches tokens the vault
+# actually issued, so a stray "[FOO_1]" in a response is left alone.
+TOKEN_RE = re.compile(r"\[[A-Z][A-Z0-9_]*_\d+\]")
 
 
 class TokenVault:
@@ -30,7 +33,7 @@ class TokenVault:
         self._lock = Lock()
 
     def tokenize(self, value: str, entity_type: str) -> str:
-        label = ENTITY_LABELS[entity_type]
+        label = ENTITY_LABELS.get(entity_type, entity_type)
         with self._lock:
             token = self._by_value.get(value)
             if token is None:
