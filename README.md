@@ -109,6 +109,32 @@ marie\s+dubois
   restart the proxy after editing. In Docker it lives under the same
   read-only `~/.config/piihole` mount as the allowlist.
 
+## Key/value secrets (opt-in)
+
+Set `PIIHOLE_KEYVALUE=1` to also mask secrets written as `key = value` in
+config-like text: YAML, JSON, XML (elements and `<add key=".." value=".."/>`),
+TOML, ini, `.env`, shell, CLI flags and source code. Only the **value** is
+replaced by a `[SECRET_n]` token, so the key (`db_password:`) stays readable.
+
+- A key is sensitive when its name *ends* in `password`, `passwd`, `passphrase`,
+  `pwd`, `secret`, `secret_key`, `token`, `api_key`, `access_key`, `private_key`
+  or `credential(s)` (`DB_PASSWORD`, `githubToken`). `max_tokens`,
+  `tokenizer` and `password_file` are left alone.
+- Placeholders are skipped by default: `${VAR}`, `$VAR`, `{{ x }}`, `<your-key>`,
+  `changeme`, `null`, `true`, `****`, `xxxx`, `your_api_key`, calls such as
+  `os.getenv(...)`. Set `PIIHOLE_KEYVALUE_PLACEHOLDERS=1` to mask them too.
+  Empty values and tokens pii-hole already issued are never masked.
+- `PIIHOLE_KEYVALUE_MIN_LENGTH` (default `0`) and `PIIHOLE_KEYVALUE_MIN_ENTROPY`
+  (Shannon bits per character, default `0`) skip short or low-entropy values.
+  With both at `0` everything except placeholders is masked.
+- Vendor patterns (`sk-...`, `ghp_...`) win on overlap and keep their rule name;
+  otherwise the rule shows as `kv-assignment`, `kv-typed-assignment`,
+  `kv-xml-element` or `kv-xml-attribute`.
+- When enabled it replaces the built-in `password-assignment` pattern, which
+  masked the whole `password: value` text and ignored the placeholder options.
+- Expect false positives on prose such as "the password is stored" (it masks
+  `is`), which is why it is off by default.
+
 ## Security caveats
 
 - **The audit database never stores full values.** Detected values are masked

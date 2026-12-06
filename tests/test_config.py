@@ -40,3 +40,18 @@ def test_banlist_path_default_and_env(monkeypatch):
 def test_allowlist_path_from_env(monkeypatch):
     monkeypatch.setenv("PIIHOLE_ALLOWLIST", "/tmp/custom-allowlist.txt")
     assert Settings.from_env().allowlist_path == "/tmp/custom-allowlist.txt"
+
+
+def test_keyvalue_defaults_and_env(monkeypatch):
+    s = Settings()
+    assert (s.keyvalue_secrets, s.keyvalue_min_length) == (False, 0)
+    assert (s.keyvalue_min_entropy, s.keyvalue_mask_placeholders) == (0.0, False)
+    monkeypatch.setenv("PIIHOLE_KEYVALUE", "1")
+    monkeypatch.setenv("PIIHOLE_KEYVALUE_MIN_LENGTH", "8")
+    monkeypatch.setenv("PIIHOLE_KEYVALUE_MIN_ENTROPY", "2.5")
+    monkeypatch.setenv("PIIHOLE_KEYVALUE_PLACEHOLDERS", "1")
+    s = Settings.from_env()
+    assert s.keyvalue_secrets is True
+    assert s.keyvalue_min_length == 8
+    assert s.keyvalue_min_entropy == 2.5
+    assert s.keyvalue_mask_placeholders is True

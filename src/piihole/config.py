@@ -15,6 +15,10 @@ class Settings:
     detection_timeout: float = 2.0
     allowlist_path: str = "~/.config/piihole/allowlist.txt"
     banlist_path: str = "~/.config/piihole/banlist"
+    keyvalue_secrets: bool = False
+    keyvalue_min_length: int = 0
+    keyvalue_min_entropy: float = 0.0
+    keyvalue_mask_placeholders: bool = False
     allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1", "[::1]")
     allowed_cidrs: tuple[str, ...] = ()
 
@@ -32,6 +36,15 @@ class Settings:
             ),
             allowlist_path=os.getenv("PIIHOLE_ALLOWLIST", cls.allowlist_path),
             banlist_path=os.getenv("PIIHOLE_BANLIST", cls.banlist_path),
+            keyvalue_secrets=os.getenv("PIIHOLE_KEYVALUE", "0") == "1",
+            keyvalue_min_length=int(
+                os.getenv("PIIHOLE_KEYVALUE_MIN_LENGTH", str(cls.keyvalue_min_length))
+            ),
+            keyvalue_min_entropy=float(
+                os.getenv("PIIHOLE_KEYVALUE_MIN_ENTROPY", str(cls.keyvalue_min_entropy))
+            ),
+            keyvalue_mask_placeholders=os.getenv("PIIHOLE_KEYVALUE_PLACEHOLDERS", "0")
+            == "1",
             allowed_hosts=tuple(
                 host.strip()
                 for host in os.getenv(

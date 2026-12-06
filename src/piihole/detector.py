@@ -18,6 +18,7 @@ from presidio_analyzer.predefined_recognizers import (
 from .allowlist import load_allowlist
 from .banlist import FLAGS, BanRule, load_banlist
 from .config import Settings
+from .keyvalue import KeyValueDetector
 from .mapping import TokenVault
 
 SECRET_PATTERNS = [
@@ -39,6 +40,10 @@ SPAN_CACHE_MAX = 512
 # Banlist matches are explicit, so no built-in pattern can outscore them when
 # spans overlap (see _merge_overlaps; on a tie the longer span wins).
 BANLIST_SCORE = 1.0
+
+# Key/value matches rank below the vendor-prefix patterns (0.9), so a value that
+# is also a recognisable token keeps that rule's name.
+KEYVALUE_SCORE = 0.7
 
 # recognition_metadata key carrying the rule for banlist matches, which have
 # no AnalysisExplanation. Presidio's own keys are namespaced "recognizer_*".
@@ -93,13 +98,22 @@ class Detector:
     """
 
     def __init__(self, settings: Settings) -> None:
+        # The key/value detector replaces the legacy `password-assignment` pattern: it
+        # masks the value only and honours the placeholder settings, which the
+        # older whole-assignment match would bypass.
+        keyvalue = KeyValueDetector.from_settings(settings)
+        secret_patterns = (
+            [p for p in SECRET_PATTERNS if p.name != "password-assignment"]
+            if keyvalue is not None
+            else SECRET_PATTERNS
+        )
         self._recognizers = [
             EmailRecognizer(),
             PhoneRecognizer(),
             CreditCardRecognizer(),
             IpRecognizer(),
             IbanRecognizer(),
-            PatternRecognizer(supported_entity="SECRET", patterns=SECRET_PATTERNS),
+            PatternRecognizer(supported_entity="SECRET", patterns=secret_patterns),
         ]
         # One compiled regex per line, not one big alternation: the regex
         # module rejects each pattern on its literal prefix almost for free,
@@ -115,6 +129,7 @@ class Detector:
             )
             for entity_type, rules in load_banlist(settings.banlist_path).items()
         ]
+        self._keyvalue = keyvalue
         self._regex_timeout = settings.detection_timeout
         self._allowlist = load_allowlist(settings.allowlist_path)
         self._span_cache: dict[str, list[MergedSpan]] = {}
@@ -147,10 +162,25 @@ class Detector:
         for recognizer in self._recognizers:
             results.extend(recognizer.analyze(text, recognizer.supported_entities))
         results.extend(self._banlist_matches(text))
+        results.extend(self._keyvalue_matches(text))
         return [
             span
             for span in self._merge_overlaps(results)
             if keep_span(span.entity_type, text[span.start : span.end], self._allowlist)
+        ]
+
+    def _keyvalue_matches(self, text: str) -> list[RecognizerResult]:
+        if self._keyvalue is None:
+            return []
+        return [
+            RecognizerResult(
+                "SECRET",
+                match.start,
+                match.end,
+                KEYVALUE_SCORE,
+                recognition_metadata={RULE_KEY: match.rule},
+            )
+            for match in self._keyvalue.find(text, timeout=self._regex_timeout)
         ]
 
     def _banlist_matches(self, text: str) -> list[RecognizerResult]:
