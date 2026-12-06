@@ -16,7 +16,7 @@ from presidio_analyzer.predefined_recognizers import (
 )
 
 from .allowlist import load_allowlist
-from .banlist import FLAGS, load_banlist
+from .banlist import FLAGS, BanRule, load_banlist
 from .config import Settings
 from .mapping import TokenVault
 
@@ -40,9 +40,30 @@ SPAN_CACHE_MAX = 512
 # spans overlap (see _merge_overlaps; on a tie the longer span wins).
 BANLIST_SCORE = 1.0
 
+# recognition_metadata key carrying the rule for banlist matches, which have
+# no AnalysisExplanation. Presidio's own keys are namespaced "recognizer_*".
+RULE_KEY = "piihole_rule"
+
 
 def keep_span(entity_type: str, value: str, allowlist: frozenset[str]) -> bool:
     return entity_type == "SECRET" or value.strip().casefold() not in allowlist
+
+
+def result_rule(result: RecognizerResult) -> str:
+    """Name of the pattern/recognizer that produced a Presidio result.
+
+    PatternRecognizer fills `analysis_explanation.pattern_name` (e.g. "IPv4",
+    "Email (Medium)"). Recognizers that don't use patterns (PhoneRecognizer)
+    leave it empty, so fall back to the recognizer's own name.
+    """
+    explanation = result.analysis_explanation
+    if explanation is not None:
+        if explanation.pattern_name:
+            return explanation.pattern_name
+        if explanation.recognizer:
+            return explanation.recognizer
+    metadata = result.recognition_metadata or {}
+    return metadata.get(RecognizerResult.RECOGNIZER_NAME_KEY, "unknown")
 
 
 @dataclass(frozen=True)
@@ -50,9 +71,9 @@ class Detection:
     value: str
     token: str
     entity_type: str
-    # Kept for the audit table, whose `lang` column predates language-agnostic
-    # detection; new events leave it empty.
-    lang: str | None = None
+    # Which rule matched: a built-in pattern name ("api-key-sk", "IPv4") or
+    # the `file:line` of a banlist entry.
+    rule: str | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +81,7 @@ class MergedSpan:
     start: int
     end: int
     entity_type: str
+    rule: str = ""
 
 
 class Detector:
@@ -84,8 +106,14 @@ class Detector:
         # while a combined `a|b|...` is tried at every position (measured ~25x
         # slower on 200 patterns) and would hide overlapping matches.
         self._banlist = [
-            (entity_type, [regex.compile(expr, FLAGS) for expr in expressions])
-            for entity_type, expressions in load_banlist(settings.banlist_path).items()
+            (
+                entity_type,
+                [
+                    (regex.compile(rule.pattern, FLAGS), rule.source)
+                    for rule in rules
+                ],
+            )
+            for entity_type, rules in load_banlist(settings.banlist_path).items()
         ]
         self._regex_timeout = settings.detection_timeout
         self._allowlist = load_allowlist(settings.allowlist_path)
@@ -104,11 +132,13 @@ class Detector:
         cursor = 0
         for span in spans:
             value = text[span.start : span.end]
-            token = vault.tokenize(value, span.entity_type)
+            token = vault.tokenize(value, span.entity_type, span.rule or None)
             pieces.append(text[cursor : span.start])
             pieces.append(token)
             cursor = span.end
-            detections.append(Detection(value, token, span.entity_type))
+            detections.append(
+                Detection(value, token, span.entity_type, span.rule or None)
+            )
         pieces.append(text[cursor:])
         return "".join(pieces), detections
 
@@ -130,7 +160,7 @@ class Detector:
         deadline = time.monotonic() + self._regex_timeout
         results = []
         for entity_type, patterns in self._banlist:
-            for pattern in patterns:
+            for pattern, source in patterns:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError("banlist matching exceeded its time budget")
@@ -138,13 +168,22 @@ class Detector:
                     if match.end() > match.start():
                         results.append(
                             RecognizerResult(
-                                entity_type, match.start(), match.end(), BANLIST_SCORE
+                                entity_type,
+                                match.start(),
+                                match.end(),
+                                BANLIST_SCORE,
+                                recognition_metadata={RULE_KEY: source},
                             )
                         )
         return results
 
     @staticmethod
-    def _merge_overlaps(results: list[RecognizerResult]) -> list[MergedSpan]:
+    def _rule_of(result: RecognizerResult) -> str:
+        metadata = result.recognition_metadata or {}
+        return metadata.get(RULE_KEY) or result_rule(result)
+
+    @classmethod
+    def _merge_overlaps(cls, results: list[RecognizerResult]) -> list[MergedSpan]:
         by_type: dict[str, list[RecognizerResult]] = defaultdict(list)
         for result in results:
             by_type[result.entity_type].append(result)
@@ -165,8 +204,19 @@ class Detector:
                     groups.append([result])
                     group_end = result.end
             for group in groups:
+                # One span can be matched by several rules (two banlist lines,
+                # or a banlist line over a built-in pattern). Report the one
+                # that drove the decision: highest score, then longest span,
+                # then name, so the choice does not depend on result order.
+                best = min(
+                    group,
+                    key=lambda r: (-r.score, r.start - r.end, cls._rule_of(r)),
+                )
                 span = MergedSpan(
-                    min(r.start for r in group), max(r.end for r in group), entity_type
+                    min(r.start for r in group),
+                    max(r.end for r in group),
+                    entity_type,
+                    cls._rule_of(best),
                 )
                 unioned.append((span, max(r.score for r in group)))
 

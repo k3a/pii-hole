@@ -8,7 +8,7 @@ import aiosqlite
 from .masking import mask_value
 
 # Bumped when stored data needs a one-time fix-up; see AuditLog._migrate.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # DETECTION_FAILURE rows hold the exception text, not a detected value.
 FAILURE_TYPE = "DETECTION_FAILURE"
@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS events (
     entity_type TEXT NOT NULL,
     value TEXT,
     token TEXT,
-    lang TEXT,
+    rule TEXT,
     direction TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events (ts);
@@ -54,17 +54,26 @@ class AuditLog:
         await self._migrate()
 
     async def _migrate(self) -> None:
-        """Scrub what older versions stored in clear, once.
+        """Bring a database written by an older version up to date, once.
 
         Version 0 kept every detected value verbatim in `events` and, in a
         `mappings` table, every token's full value for 90 days. Neither is
         kept any more, so the table is dropped and old values are masked, then
         VACUUM rewrites the file so the clear text does not linger in free pages.
+
+        Version 1 had a `lang` column that language-agnostic detection never
+        filled. Version 2 adds `rule` (which pattern/banlist line matched) in
+        its place; the dead `lang` column is left in old files, unread.
         """
         async with self._db.execute("PRAGMA user_version") as cursor:
             version = (await cursor.fetchone())[0]
         if version >= SCHEMA_VERSION:
             return
+        if version < 2:
+            async with self._db.execute("PRAGMA table_info(events)") as cursor:
+                columns = {row["name"] async for row in cursor}
+            if "rule" not in columns:
+                await self._db.execute("ALTER TABLE events ADD COLUMN rule TEXT")
         await self._db.execute("DROP TABLE IF EXISTS mappings")
         async with self._db.execute(
             "SELECT id, value FROM events WHERE entity_type != ? AND value IS NOT NULL",
@@ -87,12 +96,12 @@ class AuditLog:
         entity_type: str,
         value: str,
         token: str,
-        lang: str | None,
+        rule: str | None,
         direction: str,
     ) -> None:
         # The one place a detected value reaches the database: callers pass the
         # real value and it is masked here, so no call site can forget.
-        await self._insert(request_id, entity_type, mask_value(value), token, lang, direction)
+        await self._insert(request_id, entity_type, mask_value(value), token, rule, direction)
 
     async def _insert(
         self,
@@ -100,11 +109,11 @@ class AuditLog:
         entity_type: str,
         value: str,
         token: str,
-        lang: str | None,
+        rule: str | None,
         direction: str,
     ) -> None:
         await self._db.execute(
-            "INSERT INTO events (ts, request_id, entity_type, value, token, lang, direction)"
+            "INSERT INTO events (ts, request_id, entity_type, value, token, rule, direction)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 datetime.now(timezone.utc).isoformat(),
@@ -112,7 +121,7 @@ class AuditLog:
                 entity_type,
                 value,
                 token,
-                lang,
+                rule,
                 direction,
             ),
         )
@@ -151,7 +160,7 @@ class AuditLog:
 
     async def recent(self, limit: int = 50, offset: int = 0) -> list[dict]:
         async with self._db.execute(
-            "SELECT ts, request_id, entity_type, value, token, lang, direction"
+            "SELECT ts, request_id, entity_type, value, token, rule, direction"
             " FROM events ORDER BY id DESC LIMIT ? OFFSET ?",
             (limit, offset),
         ) as cursor:

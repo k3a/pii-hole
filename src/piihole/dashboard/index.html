@@ -21,14 +21,15 @@ th { color:var(--muted); font-weight:600; border-bottom:1px solid #2b3654; }
 tr:nth-child(even) td { background:rgba(255,255,255,.02); }
 td.type { color:var(--accent); font-family:monospace; }
 td.type.failure { color:var(--danger); }
-td.value, td.token { font-family:monospace; word-break:break-all; }
+td.value, td.token, td.rule { font-family:monospace; word-break:break-all; }
+td.rule { color:var(--muted); }
 </style>
 </head>
 <body>
 <h1><span>pii-hole</span> · query log</h1>
 <div class="cards" id="cards"></div>
 <table>
-<thead><tr><th>Time</th><th>Type</th><th>Value</th><th>Token</th><th>Lang</th></tr></thead>
+<thead><tr><th>Time</th><th>Type</th><th>Value</th><th>Token</th><th>Rule</th></tr></thead>
 <tbody id="rows"></tbody>
 </table>
 <script>
@@ -52,7 +53,8 @@ async function refresh() {
     return `<tr><td>${e.ts.slice(0, 19).replace('T', ' ')}</td>
       <td class="type ${failure ? 'failure' : ''}">${e.entity_type}</td>
       <td class="value">${escapeHtml(e.value || '')}</td>
-      <td class="token">${e.token || ''}</td><td>${e.lang || ''}</td></tr>`;
+      <td class="token">${e.token || ''}</td>
+      <td class="rule">${escapeHtml(e.rule || '')}</td></tr>`;
   }).join('');
 }
 function escapeHtml(s) {

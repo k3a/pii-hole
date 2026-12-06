@@ -3,15 +3,14 @@ import sqlite3
 import stat
 
 from piihole.masking import mask_value
-from piihole.masking import mask_value
 from piihole.audit import FAILURE_COUNT_SQL, SCHEMA_VERSION, AuditLog
 
 
 async def test_record_and_recent(tmp_path):
     log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
     await log.open()
-    await log.record("req1", "EMAIL_ADDRESS", "a@b.fr", "[EMAIL_1]", "fr", "request")
-    await log.record("req1", "PERSON", "Jean Dupont", "[PERSON_1]", "fr", "request")
+    await log.record("req1", "EMAIL_ADDRESS", "a@b.fr", "[EMAIL_1]", "Email (Medium)", "request")
+    await log.record("req1", "PERSON", "Jean Dupont", "[PERSON_1]", "Email (Medium)", "request")
     rows = await log.recent(limit=10)
     assert len(rows) == 2
     assert rows[0]["entity_type"] == "PERSON"
@@ -32,8 +31,8 @@ async def test_file_permissions_600(tmp_path):
 async def test_stats_and_failures(tmp_path):
     log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
     await log.open()
-    await log.record("r1", "EMAIL_ADDRESS", "a@b.fr", "[EMAIL_1]", "fr", "request")
-    await log.record("r2", "EMAIL_ADDRESS", "c@d.fr", "[EMAIL_2]", "en", "request")
+    await log.record("r1", "EMAIL_ADDRESS", "a@b.fr", "[EMAIL_1]", "Email (Medium)", "request")
+    await log.record("r2", "EMAIL_ADDRESS", "c@d.fr", "[EMAIL_2]", "Email (Medium)", "request")
     await log.record_failure("r3", "TimeoutError()")
     s = await log.stats()
     assert s["total_events"] == 3
@@ -45,7 +44,7 @@ async def test_stats_and_failures(tmp_path):
 async def test_stats_ignores_response_direction_restorations(tmp_path):
     log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
     await log.open()
-    await log.record("r1", "EMAIL_ADDRESS", "a@b.fr", "[EMAIL_1]", "fr", "request")
+    await log.record("r1", "EMAIL_ADDRESS", "a@b.fr", "[EMAIL_1]", "Email (Medium)", "request")
     await log.record("r1", "EMAIL_ADDRESS", "a@b.fr", "[EMAIL_1]", None, "response")
     s = await log.stats()
     assert s["total_events"] == 1
@@ -93,7 +92,7 @@ async def test_failure_count_seeks_the_index_instead_of_scanning_it(tmp_path):
 async def test_purge_removes_old_rows(tmp_path):
     log = AuditLog(str(tmp_path / "audit.db"), retention_days=30)
     await log.open()
-    await log.record("r1", "PERSON", "Jean", "[PERSON_1]", "fr", "request")
+    await log.record("r1", "PERSON", "Jean", "[PERSON_1]", "Email (Medium)", "request")
     await log._db.execute(
         "UPDATE events SET ts = '2020-01-01T00:00:00+00:00'"
     )
@@ -186,3 +185,18 @@ async def test_legacy_database_is_scrubbed_once(tmp_path):
     await log.close()
     assert rows["SECRET"] == mask_value(CLEAR_KEY)
     assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+
+
+async def test_rule_is_stored_and_legacy_database_gains_the_column(tmp_path):
+    path = tmp_path / "audit.db"
+    make_legacy_db(path)
+    log = AuditLog(str(path), retention_days=30)
+    await log.open()
+    async with log._db.execute("PRAGMA table_info(events)") as cursor:
+        columns = {row["name"] async for row in cursor}
+    assert "rule" in columns
+    await log.record("r9", "SECRET", CLEAR_KEY, "password=false", "api-key-sk", "request")
+    rows = await log.recent()
+    await log.close()
+    assert rows[0]["rule"] == "api-key-sk"
+    assert all(row["rule"] is None for row in rows[1:])

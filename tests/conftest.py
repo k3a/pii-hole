@@ -27,7 +27,7 @@ class FakeDetector:
             if value in text:
                 token = vault.tokenize(value, entity_type)
                 text = text.replace(value, token)
-                detections.append(Detection(value, token, entity_type, "fr"))
+                detections.append(Detection(value, token, entity_type, "test-rule"))
         return text, detections
 
 

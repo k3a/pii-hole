@@ -278,7 +278,7 @@ def create_app(
             payload, detections, bypassed = body, [], True
         for d in detections:
             await audit.record(
-                request_id, d.entity_type, d.value, d.token, d.lang, "request"
+                request_id, d.entity_type, d.value, d.token, d.rule, "request"
             )
         extra_headers = {"X-Piihole-Bypassed": "true"} if bypassed else {}
         return payload, extra_headers, None
@@ -292,7 +292,7 @@ def create_app(
                 vault.entity_type(token) or "UNKNOWN",
                 value,
                 token,
-                None,
+                vault.rule(token),
                 "response",
             )
         restored.clear()

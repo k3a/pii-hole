@@ -2,11 +2,20 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 import regex
 
 logger = logging.getLogger("piihole")
+
+
+@dataclass(frozen=True)
+class BanRule:
+    """One banlist regex and where it was written (`path:line`)."""
+
+    pattern: str
+    source: str
 
 # Same engine and flags Presidio compiles patterns with, so a line that loads
 # here is guaranteed to compile there.
@@ -19,12 +28,13 @@ MAX_TYPE_LEN = 32
 TYPE_RE = re.compile(r"[A-Z][A-Z0-9_]*")
 
 
-def load_banlist(path: str) -> dict[str, list[str]]:
-    """Read `<path>/<TYPE>.txt` files into {entity type: [regex, ...]}.
+def load_banlist(path: str) -> dict[str, list[BanRule]]:
+    """Read `<path>/<TYPE>.txt` files into {entity type: [BanRule, ...]}.
 
     One case-insensitive regex per line; blank lines and lines starting with
-    `#` are skipped. Anything invalid raises ValueError naming the file and
-    line: a banlist silently ignored is a leak, so startup fails instead.
+    `#` are skipped. Each rule remembers its `file:line` so the query log can
+    say which line matched. Anything invalid raises ValueError naming the file
+    and line: a banlist silently ignored is a leak, so startup fails instead.
     """
     directory = Path(path).expanduser()
     if not directory.is_dir():
@@ -53,7 +63,9 @@ def load_banlist(path: str) -> dict[str, list[str]]:
                 raise ValueError(
                     f"{file}:{number}: regex {pattern!r} matches the empty string"
                 )
-            banned.setdefault(entity_type, []).append(pattern)
+            banned.setdefault(entity_type, []).append(
+                BanRule(pattern, f"{file.name}:{number}")
+            )
             count += 1
         logger.info("banlist: loaded %s (%d rules) as %s", file, count, entity_type)
     total = sum(len(rules) for rules in banned.values())

@@ -28,10 +28,13 @@ class TokenVault:
         self._by_value: dict[str, str] = {}
         self._by_token: dict[str, str] = {}
         self._entity_by_token: dict[str, str] = {}
+        self._rule_by_token: dict[str, str | None] = {}
         self._counters: dict[str, int] = defaultdict(int)
         self._lock = Lock()
 
-    def tokenize(self, value: str, entity_type: str) -> str:
+    def tokenize(
+        self, value: str, entity_type: str, rule: str | None = None
+    ) -> str:
         label = ENTITY_LABELS.get(entity_type, entity_type)
         with self._lock:
             token = self._by_value.get(value)
@@ -41,6 +44,7 @@ class TokenVault:
                 self._by_value[value] = token
                 self._by_token[token] = value
                 self._entity_by_token[token] = entity_type
+                self._rule_by_token[token] = rule
             return token
 
     def resolve(self, token: str) -> str | None:
@@ -48,6 +52,9 @@ class TokenVault:
 
     def entity_type(self, token: str) -> str | None:
         return self._entity_by_token.get(token)
+
+    def rule(self, token: str) -> str | None:
+        return self._rule_by_token.get(token)
 
     def detokenize(self, text: str, on_restore: OnRestore | None = None) -> str:
         def replace(match: re.Match[str]) -> str:

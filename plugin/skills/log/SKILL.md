@@ -17,7 +17,7 @@ Show what the proxy has masked, reading its audit trail.
 2. Fetch the recent events with headroom for de-duplication:
    `curl -s "http://127.0.0.1:${PIIHOLE_PORT:-8055}/api/events?limit=100"`.
    It returns a JSON array, newest first, each item with:
-   `ts`, `entity_type`, `value`, `token`, `lang`, `direction`.
+   `ts`, `entity_type`, `value`, `token`, `rule`, `direction`.
 3. De-duplicate the array by (`entity_type`, `value`, `direction`), keeping only
    the most recent occurrence of each (a single prompt often masks the same value
    several times: show it once). Then keep the first 10 distinct rows.

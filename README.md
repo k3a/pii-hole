@@ -100,8 +100,11 @@ marie\s+dubois
 - `examples/banlist/` has ready-made files adapted from
   [gitleaks](https://github.com/gitleaks/gitleaks) (MIT): `SECRET.txt` with ~60
   vendor token formats (Slack, GitLab, Stripe, npm, SendGrid, ...) and
-  `PRIVATE_KEY.txt` for PEM blocks. Copy the ones you want into your banlist
+  `PRIVATE_KEY.txt` for PEM blocks. `HASH.txt` masks crypt/`/etc/shadow` password
+  hashes (`$6$…`, `$y$…`, `$2b$…`, argon2; at least 10 characters after the
+  `$id$` prefix, raw hex digests are not matched). Copy the ones you want into your banlist
   directory.
+- The dashboard's **Rule** column (and `rule` in `/api/events`) says what matched: `<file name>:<line>` for a banlist entry, or the built-in pattern name (`api-key-sk`, `IPv4`, `Email (Medium)`, ...).
 - Override the directory with `PIIHOLE_BANLIST`. It is loaded at startup:
   restart the proxy after editing. In Docker it lives under the same
   read-only `~/.config/piihole` mount as the allowlist.

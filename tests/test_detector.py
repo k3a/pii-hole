@@ -342,3 +342,34 @@ def test_runaway_banlist_regex_raises_instead_of_spinning(tmp_path):
     with pytest.raises(TimeoutError):
         detector.anonymize("a" * 5000 + "b", TokenVault())
     assert time.perf_counter() - start < 5
+
+
+def test_builtin_secret_reports_its_pattern_name(detector):
+    _, detections = detector.anonymize("key sk-" + "abcd1234" * 3, TokenVault())
+    [detection] = detections
+    assert detection.rule == "api-key-sk"
+
+
+def test_builtin_pattern_recognizer_reports_pattern_name(detector):
+    _, detections = detector.anonymize("ssh to 10.1.2.3 now", TokenVault())
+    [detection] = detections
+    assert detection.entity_type == "IP_ADDRESS"
+    assert detection.rule == "IPv4"
+
+
+def test_banlist_detection_reports_file_and_line(banlist_detector):
+    _, detections = banlist_detector.anonymize("client cust-123456 ok", TokenVault())
+    [detection] = detections
+    assert detection.rule.endswith("customer_id.txt:1")
+
+
+def test_banlist_rule_wins_over_builtin_on_the_same_span(banlist_detector):
+    _, detections = banlist_detector.anonymize("ping db-prod-7 now", TokenVault())
+    [detection] = detections
+    assert detection.rule.endswith("IP_ADDRESS.txt:1")
+
+
+def test_vault_remembers_the_rule_per_token(banlist_detector):
+    vault = TokenVault()
+    _, [detection] = banlist_detector.anonymize("client cust-123456 ok", vault)
+    assert vault.rule(detection.token) == detection.rule
