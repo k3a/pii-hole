@@ -4,6 +4,7 @@ import asyncio
 import ipaddress
 import json
 import logging
+import re
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,7 +16,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .audit import AuditLog
 from .config import Settings
+from . import openai_payload
 from .mapping import TokenVault
+from .openai_stream import ResponsesSseTransformer
 from .payload import transform_request, transform_response
 from .stream import JsonFragmentVault, StreamDetokenizer
 
@@ -85,6 +88,26 @@ RESPONSE_SKIP_HEADERS = {
     "content-length",
     "connection",
 }
+
+
+# Paths only the OpenAI API serves; everything else defaults to the Anthropic upstream.
+OPENAI_PATH_RE = re.compile(
+    r"^(v1/)?(responses|chat/completions|completions|embeddings|images|audio|moderations)(/|$)"
+)
+OPENAI_MODELS_RE = re.compile(r"^(v1/)?models(/|$)")
+
+
+def is_openai_request(path: str, headers) -> bool:
+    path = path.lstrip("/")
+    if OPENAI_PATH_RE.match(path):
+        return True
+    # /models exists on both APIs: Anthropic clients always send anthropic-version.
+    return bool(
+        OPENAI_MODELS_RE.match(path)
+        and "authorization" in headers
+        and "anthropic-version" not in headers
+        and "x-api-key" not in headers
+    )
 
 
 DELTA_FIELDS = {
@@ -191,6 +214,10 @@ def create_app(
             base_url=settings.upstream,
             timeout=httpx.Timeout(600.0, connect=10.0),
         )
+        app.state.openai_client = httpx.AsyncClient(
+            base_url=settings.openai_upstream,
+            timeout=httpx.Timeout(600.0, connect=10.0),
+        )
         if app.state.detector is None:
             from .detector import Detector
 
@@ -198,6 +225,7 @@ def create_app(
         yield
         purge_task.cancel()
         await app.state.client.aclose()
+        await app.state.openai_client.aclose()
         await audit.close()
 
     app = FastAPI(lifespan=lifespan)
@@ -250,12 +278,16 @@ def create_app(
         except ValueError:
             return False
 
-    async def anonymize_incoming(request: Request, request_id: str):
+    async def anonymize_incoming(
+        request: Request, request_id: str, request_transform=transform_request
+    ):
         body = await request.json()
         bypassed = False
         try:
             payload, detections = await asyncio.wait_for(
-                asyncio.to_thread(anonymize_body, app.state.detector, vault, body),
+                asyncio.to_thread(
+                    anonymize_body, app.state.detector, vault, body, request_transform
+                ),
                 timeout=settings.detection_timeout,
             )
         except Exception as exc:
@@ -316,19 +348,39 @@ def create_app(
             headers=relay_headers(upstream, extra_headers),
         )
 
-    @app.post("/v1/messages")
-    async def messages(request: Request):
+    async def proxy_llm(
+        request: Request,
+        path: str,
+        client: httpx.AsyncClient,
+        request_transform,
+        restore_json,
+        new_sse,
+    ):
+        """Anonymize a JSON LLM request, relay it, and restore tokens in the reply."""
+        if request.headers.get("content-encoding", "identity").lower() != "identity":
+            # cannot inspect a compressed body, and forwarding it would leak it in clear
+            return JSONResponse(
+                status_code=415,
+                content={
+                    "error": {
+                        "type": "piihole_unsupported_encoding",
+                        "message": "compressed request bodies are not supported",
+                    }
+                },
+            )
         if not await has_json_object_body(request):
             return await forward(request.url.path, request)
         request_id = uuid.uuid4().hex
-        payload, extra_headers, error = await anonymize_incoming(request, request_id)
+        payload, extra_headers, error = await anonymize_incoming(
+            request, request_id, request_transform
+        )
         if error is not None:
             return error
         if payload.get("stream") is True:
-            req = app.state.client.build_request(
-                "POST", "/v1/messages", json=payload, headers=forward_headers(request)
+            req = client.build_request(
+                "POST", path, json=payload, headers=forward_headers(request)
             )
-            upstream = await app.state.client.send(req, stream=True)
+            upstream = await client.send(req, stream=True)
             if upstream.status_code != 200:
                 content = await upstream.aread()
                 await upstream.aclose()
@@ -339,9 +391,7 @@ def create_app(
                     headers=relay_headers(upstream, extra_headers),
                 )
             restored: list[tuple[str, str]] = []
-            transformer = SseTransformer(
-                vault, on_restore=lambda token, value: restored.append((token, value))
-            )
+            transformer = new_sse(lambda token, value: restored.append((token, value)))
 
             async def stream():
                 try:
@@ -363,16 +413,14 @@ def create_app(
                 media_type=upstream.headers.get("content-type", "text/event-stream"),
                 headers=relay_headers(upstream, extra_headers),
             )
-        upstream = await app.state.client.post(
-            "/v1/messages", json=payload, headers=forward_headers(request)
+        upstream = await client.post(
+            path, json=payload, headers=forward_headers(request)
         )
         if upstream.status_code == 200:
             restored: list[tuple[str, str]] = []
-            data = transform_response(
+            data = restore_json(
                 upstream.json(),
-                lambda text: vault.detokenize(
-                    text, lambda token, value: restored.append((token, value))
-                ),
+                lambda token, value: restored.append((token, value)),
             )
             await record_restorations(request_id, restored)
             return JSONResponse(
@@ -387,6 +435,40 @@ def create_app(
             headers=relay_headers(upstream, extra_headers),
         )
 
+    @app.post("/v1/messages")
+    async def messages(request: Request):
+        return await proxy_llm(
+            request,
+            "/v1/messages",
+            app.state.client,
+            transform_request,
+            lambda data, on_restore: transform_response(
+                data, lambda text: vault.detokenize(text, on_restore)
+            ),
+            lambda on_restore: SseTransformer(vault, on_restore),
+        )
+
+    def restore_responses(data: dict, on_restore) -> dict:
+        json_vault = JsonFragmentVault(vault)
+        return openai_payload.transform_response(
+            data,
+            lambda text: vault.detokenize(text, on_restore),
+            lambda text: json_vault.detokenize(text, on_restore),
+        )
+
+    # Codex CLI: base_url = ".../v1" (API key) or the ChatGPT backend root (no /v1).
+    @app.post("/v1/responses")
+    @app.post("/responses")
+    async def responses(request: Request):
+        return await proxy_llm(
+            request,
+            request.url.path,
+            app.state.openai_client,
+            openai_payload.transform_request,
+            restore_responses,
+            lambda on_restore: ResponsesSseTransformer(vault, on_restore),
+        )
+
     @app.api_route(
         "/{path:path}",
         methods=ALL_METHODS,
@@ -396,7 +478,12 @@ def create_app(
 
     async def forward(path: str, request: Request):
         path = path.lstrip("/")
-        upstream = await app.state.client.request(
+        client = (
+            app.state.openai_client
+            if is_openai_request(path, request.headers)
+            else app.state.client
+        )
+        upstream = await client.request(
             request.method,
             "/" + path,
             content=await request.body(),
@@ -430,7 +517,9 @@ def relay_headers(
     return headers
 
 
-def anonymize_body(detector, vault: TokenVault, body: dict):
+def anonymize_body(
+    detector, vault: TokenVault, body: dict, request_transform=transform_request
+):
     detections = []
 
     def transform(text: str) -> str:
@@ -438,4 +527,4 @@ def anonymize_body(detector, vault: TokenVault, body: dict):
         detections.extend(found)
         return out
 
-    return transform_request(body, transform), detections
+    return request_transform(body, transform), detections

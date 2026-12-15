@@ -7,6 +7,7 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Settings:
     upstream: str = "https://api.anthropic.com"
+    openai_upstream: str = "https://api.openai.com"
     host: str = "127.0.0.1"
     port: int = 8055
     strict: bool = False
@@ -26,6 +27,7 @@ class Settings:
     def from_env(cls) -> Settings:
         return cls(
             upstream=os.getenv("PIIHOLE_UPSTREAM", cls.upstream),
+            openai_upstream=os.getenv("PIIHOLE_OPENAI_UPSTREAM", cls.openai_upstream),
             host=os.getenv("PIIHOLE_HOST", cls.host),
             port=int(os.getenv("PIIHOLE_PORT", str(cls.port))),
             strict=os.getenv("PIIHOLE_STRICT", "0") == "1",

@@ -55,3 +55,9 @@ def test_keyvalue_defaults_and_env(monkeypatch):
     assert s.keyvalue_min_length == 8
     assert s.keyvalue_min_entropy == 2.5
     assert s.keyvalue_mask_placeholders is True
+
+
+def test_openai_upstream_default_and_env(monkeypatch):
+    assert Settings().openai_upstream == "https://api.openai.com"
+    monkeypatch.setenv("PIIHOLE_OPENAI_UPSTREAM", "https://oa.test")
+    assert Settings.from_env().openai_upstream == "https://oa.test"
