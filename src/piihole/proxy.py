@@ -18,7 +18,7 @@ from .audit import AuditLog
 from .config import Settings
 from . import openai_payload
 from .mapping import TokenVault
-from .openai_stream import ResponsesSseTransformer
+from .openai_stream import ChatSseTransformer, ResponsesSseTransformer
 from .payload import transform_request, transform_response
 from .stream import JsonFragmentVault, StreamDetokenizer
 
@@ -467,6 +467,26 @@ def create_app(
             openai_payload.transform_request,
             restore_responses,
             lambda on_restore: ResponsesSseTransformer(vault, on_restore),
+        )
+
+    def restore_chat(data: dict, on_restore) -> dict:
+        json_vault = JsonFragmentVault(vault)
+        return openai_payload.transform_chat_response(
+            data,
+            lambda text: vault.detokenize(text, on_restore),
+            lambda text: json_vault.detokenize(text, on_restore),
+        )
+
+    @app.post("/v1/chat/completions")
+    @app.post("/chat/completions")
+    async def chat_completions(request: Request):
+        return await proxy_llm(
+            request,
+            request.url.path,
+            app.state.openai_client,
+            openai_payload.transform_chat_request,
+            restore_chat,
+            lambda on_restore: ChatSseTransformer(vault, on_restore),
         )
 
     @app.api_route(

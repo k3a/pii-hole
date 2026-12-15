@@ -3,7 +3,7 @@
 A Pi-hole for your AI prompts. Local proxy that strips PII and secrets from
 your LLM API requests before they leave your machine, and puts them back in
 the responses. Supports the Anthropic Messages API and the OpenAI Responses API
-(Codex CLI).
+(Codex CLI) and Chat Completions.
 
 ![pii-hole replacing a name, an email, an API key and an IP address on the way
 out, and restoring them in the reply](docs/demo/demo.gif)
@@ -31,8 +31,8 @@ Codex with a ChatGPT login talks to `https://chatgpt.com/backend-api/codex`
 instead: set `PIIHOLE_OPENAI_UPSTREAM=https://chatgpt.com/backend-api/codex`
 and point Codex at `http://127.0.0.1:8055` (the proxy also serves `/responses`).
 Compressed request bodies are refused with a 415 rather than forwarded
-uninspected; WebSocket transport is not proxied. Chat Completions is not
-anonymized yet (forwarded as is).
+uninspected; WebSocket transport is not proxied.
+`/v1/chat/completions` is anonymized the same way.
 
 ## Docker
 

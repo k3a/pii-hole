@@ -99,3 +99,61 @@ def _json_string(raw: str, transform: Transform) -> str:
     walked = _walk_strings(parsed, transform)
     # keep the original bytes when nothing changed (stable prompt-cache prefix)
     return raw if walked == parsed else json.dumps(walked, ensure_ascii=False)
+
+
+# ---- Chat Completions API -------------------------------------------------
+
+
+def transform_chat_request(body: dict, transform: Transform) -> dict:
+    out = dict(body)
+    messages = out.get("messages")
+    if isinstance(messages, list):
+        out["messages"] = [_chat_message(m, transform) for m in messages]
+    return out
+
+
+def transform_chat_response(
+    body: dict, restore_text: Transform, restore_json: Transform
+) -> dict:
+    out = dict(body)
+    choices = out.get("choices")
+    if isinstance(choices, list):
+        out["choices"] = [
+            {**c, "message": _chat_message(c["message"], restore_text, restore_json)}
+            if isinstance(c, dict) and isinstance(c.get("message"), dict)
+            else c
+            for c in choices
+        ]
+    return out
+
+
+def _chat_message(
+    message: object, transform: Transform, transform_args: Transform | None = None
+) -> object:
+    """Transform text with `transform` and JSON-encoded arguments with `transform_args`.
+
+    On requests `transform_args` is None: arguments are parsed and their strings
+    transformed. On responses it escapes restored values for a JSON string.
+    """
+    if not isinstance(message, dict):
+        return message
+    out = dict(message)
+    out["content"] = _parts(out.get("content"), transform)
+
+    def args(call: dict) -> dict:
+        if not isinstance(call.get("arguments"), str):
+            return call
+        raw = call["arguments"]
+        new = transform_args(raw) if transform_args else _json_string(raw, transform)
+        return {**call, "arguments": new}
+
+    if isinstance(out.get("tool_calls"), list):
+        out["tool_calls"] = [
+            {**c, "function": args(c["function"])}
+            if isinstance(c, dict) and isinstance(c.get("function"), dict)
+            else c
+            for c in out["tool_calls"]
+        ]
+    if isinstance(out.get("function_call"), dict):
+        out["function_call"] = args(out["function_call"])
+    return out

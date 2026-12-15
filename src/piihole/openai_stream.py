@@ -146,3 +146,122 @@ class ResponsesSseTransformer:
                 ]
             payload["response"] = response
         return prefix
+
+
+class ChatSseTransformer:
+    """SSE detokenizer for Chat Completions streams (`data: {choices: [...]}`)."""
+
+    def __init__(self, vault: TokenVault, on_restore=None) -> None:
+        self._vault = vault
+        self._json_vault = JsonFragmentVault(vault)
+        self._on_restore = on_restore
+        # (choice index, kind[, tool index]) -> detokenizer
+        self._detoks: dict[tuple, StreamDetokenizer] = {}
+        self._lines: list[str] = []
+
+    def feed_line(self, line: str) -> str:
+        if line != "":
+            self._lines.append(line)
+            return ""
+        return self._emit()
+
+    def flush(self) -> str:
+        return self._emit() if self._lines else ""
+
+    def _detok(self, key: tuple) -> StreamDetokenizer:
+        detok = self._detoks.get(key)
+        if detok is None:
+            source = self._vault if key[1] == "content" else self._json_vault
+            detok = self._detoks[key] = StreamDetokenizer(source, self._on_restore)
+        return detok
+
+    def _rest(self, choice: int) -> dict:
+        """Pop pending text of `choice` as a delta."""
+        delta: dict = {}
+        for key in [k for k in self._detoks if k[0] == choice]:
+            rest = self._detoks.pop(key).flush()
+            if not rest:
+                continue
+            if key[1] == "content":
+                delta["content"] = rest
+            elif key[1] == "tool":
+                delta.setdefault("tool_calls", []).append(
+                    {"index": key[2], "function": {"arguments": rest}}
+                )
+            else:
+                delta["function_call"] = {"arguments": rest}
+        return delta
+
+    def _emit(self) -> str:
+        block, self._lines = self._lines, []
+        if not block:
+            return "\n"
+        prefix = ""
+        out = []
+        for line in block:
+            if line == "data: [DONE]":
+                for choice in sorted({k[0] for k in self._detoks}):
+                    delta = self._rest(choice)
+                    if delta:
+                        chunk = {
+                            "object": "chat.completion.chunk",
+                            "choices": [{"index": choice, "delta": delta}],
+                        }
+                        prefix += f"data: {json.dumps(chunk)}\n\n"
+                out.append(line)
+                continue
+            if not line.startswith("data: "):
+                out.append(line)
+                continue
+            try:
+                payload = json.loads(line[6:])
+            except json.JSONDecodeError:
+                out.append(line)
+                continue
+            if isinstance(payload, dict):
+                self._chunk(payload)
+            out.append("data: " + json.dumps(payload))
+        return prefix + "\n".join(out) + "\n\n"
+
+    def _chunk(self, payload: dict) -> None:
+        for choice in payload.get("choices") or []:
+            if not isinstance(choice, dict):
+                continue
+            index = choice.get("index", 0)
+            delta = choice.get("delta")
+            if isinstance(delta, dict):
+                self._delta(index, delta)
+            if choice.get("finish_reason"):
+                rest = self._rest(index)
+                if isinstance(delta, dict):
+                    self._merge(delta, rest)
+                elif rest:
+                    choice["delta"] = rest
+
+    def _delta(self, index: int, delta: dict) -> None:
+        if isinstance(delta.get("content"), str):
+            delta["content"] = self._detok((index, "content")).feed(delta["content"])
+        for call in delta.get("tool_calls") or []:
+            fn = call.get("function") if isinstance(call, dict) else None
+            if isinstance(fn, dict) and isinstance(fn.get("arguments"), str):
+                key = (index, "tool", call.get("index", 0))
+                fn["arguments"] = self._detok(key).feed(fn["arguments"])
+        fn = delta.get("function_call")
+        if isinstance(fn, dict) and isinstance(fn.get("arguments"), str):
+            fn["arguments"] = self._detok((index, "fn")).feed(fn["arguments"])
+
+    @staticmethod
+    def _merge(delta: dict, rest: dict) -> None:
+        if "content" in rest:
+            delta["content"] = (delta.get("content") or "") + rest["content"]
+        if "function_call" in rest:
+            fn = delta.setdefault("function_call", {})
+            fn["arguments"] = fn.get("arguments", "") + rest["function_call"]["arguments"]
+        for call in rest.get("tool_calls", []):
+            calls = delta.setdefault("tool_calls", [])
+            existing = next((c for c in calls if c.get("index", 0) == call["index"]), None)
+            if existing is None:
+                calls.append(call)
+            else:
+                fn = existing.setdefault("function", {})
+                fn["arguments"] = fn.get("arguments", "") + call["function"]["arguments"]
