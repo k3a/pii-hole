@@ -373,3 +373,37 @@ def test_vault_remembers_the_rule_per_token(banlist_detector):
     vault = TokenVault()
     _, [detection] = banlist_detector.anonymize("client cust-123456 ok", vault)
     assert vault.rule(detection.token) == detection.rule
+
+
+def _anonymize(text, **overrides):
+    detector = Detector(replace(Settings(banlist_path="/nonexistent"), **overrides))
+    return detector.anonymize(text, TokenVault())[0]
+
+
+def test_every_builtin_detector_can_be_disabled():
+    from piihole.detector import BUILTIN_DETECTORS
+
+    samples = {
+        "EMAIL_ADDRESS": "a.b@example.com",
+        "PHONE_NUMBER": "call +33 6 12 34 56 78",
+        "CREDIT_CARD": "card 4111 1111 1111 1111",
+        "IP_ADDRESS": "host 203.0.113.7",
+        "IBAN_CODE": "iban FR14 2004 1010 0505 0001 3M02 606",
+        "SECRET": "key sk-abcdefghijklmnopqrstuvwx",
+    }
+    assert set(samples) == set(BUILTIN_DETECTORS)
+    for name, text in samples.items():
+        assert _anonymize(text) != text, name
+        assert _anonymize(text, disabled_detectors=(name,)) == text, name
+
+
+def test_disabling_one_detector_keeps_the_others():
+    out = _anonymize(
+        "a@example.com 203.0.113.7", disabled_detectors=("IP_ADDRESS",)
+    )
+    assert "203.0.113.7" in out and "a@example.com" not in out
+
+
+def test_unknown_disabled_detector_fails_at_startup():
+    with pytest.raises(ValueError, match="PERSON"):
+        Detector(Settings(disabled_detectors=("PERSON",)))

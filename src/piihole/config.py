@@ -20,6 +20,7 @@ class Settings:
     keyvalue_min_length: int = 0
     keyvalue_min_entropy: float = 0.0
     keyvalue_mask_placeholders: bool = False
+    disabled_detectors: tuple[str, ...] = ()
     allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1", "[::1]")
     allowed_cidrs: tuple[str, ...] = ()
 
@@ -47,6 +48,11 @@ class Settings:
             ),
             keyvalue_mask_placeholders=os.getenv("PIIHOLE_KEYVALUE_PLACEHOLDERS", "0")
             == "1",
+            disabled_detectors=tuple(
+                name.strip().upper()
+                for name in os.getenv("PIIHOLE_DISABLED_DETECTORS", "").split(",")
+                if name.strip()
+            ),
             allowed_hosts=tuple(
                 host.strip()
                 for host in os.getenv(

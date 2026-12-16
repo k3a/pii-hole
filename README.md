@@ -46,6 +46,37 @@ them to your whole network:
 
 The bundled `docker-compose.yml` already uses `127.0.0.1:8055:8055`.
 
+## Built-in detectors
+
+Six detectors run by default. Each produces one entity type, which is also
+its name in the dashboard and in banlist file names:
+
+| Name | Detects | Token |
+|---|---|---|
+| `EMAIL_ADDRESS` | email addresses | `[EMAIL_n]` |
+| `PHONE_NUMBER` | phone numbers (Presidio `PhoneRecognizer`) | `[PHONE_n]` |
+| `CREDIT_CARD` | card numbers (checksum-validated) | `[CARD_n]` |
+| `IP_ADDRESS` | IPv4 and IPv6 addresses | `[IP_n]` |
+| `IBAN_CODE` | IBANs (checksum-validated) | `[IBAN_n]` |
+| `SECRET` | vendor-prefixed keys (`sk-...`, `ghp_...`/`github_pat_...`, `AKIA...`), JWTs, `password=...` | `[SECRET_n]` |
+
+`PERSON` is not a built-in detector: names are only masked through the
+[banlist](#banlist). `PIIHOLE_KEYVALUE` ([below](#keyvalue-secrets-opt-in)) is
+a separate opt-in detector.
+
+To turn detectors off, set `PIIHOLE_DISABLED_DETECTORS` to a comma-separated
+list of the names above (case-insensitive):
+
+    PIIHOLE_DISABLED_DETECTORS=PHONE_NUMBER,IP_ADDRESS
+
+- Everything is enabled by default.
+- An unknown name stops the proxy at startup, so a typo cannot silently leave
+  a detector running.
+- Disabling a detector does not affect banlist files of the same type: an
+  `IP_ADDRESS.txt` banlist still masks what it matches.
+- Disabling `SECRET` also drops the `password=...` pattern (it is part of
+  that detector), but not the opt-in key/value detector.
+
 ## Allowlist
 
 pii-hole ships a built-in allowlist of technical terms that detectors
@@ -94,8 +125,8 @@ marie\s+dubois
 \bjean-luc\b
 ```
 
-- Files are named `<TYPE>.txt`. Built-in types are `PERSON`, `EMAIL_ADDRESS`,
-  `PHONE_NUMBER`, `IP_ADDRESS`, `IBAN_CODE`, `CREDIT_CARD` and `SECRET`; any
+- Files are named `<TYPE>.txt`. Built-in types are `PERSON` and the
+  [built-in detectors](#built-in-detectors) above; any
   other name (letters, digits, `_`, up to 32 chars) defines a new type whose
   token is `[CUSTOMER_ID_1]` and which appears under that name in the dashboard.
 - Each line is a regular expression (Python `regex` syntax), always

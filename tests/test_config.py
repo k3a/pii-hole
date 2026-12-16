@@ -61,3 +61,9 @@ def test_openai_upstream_default_and_env(monkeypatch):
     assert Settings().openai_upstream == "https://api.openai.com"
     monkeypatch.setenv("PIIHOLE_OPENAI_UPSTREAM", "https://oa.test")
     assert Settings.from_env().openai_upstream == "https://oa.test"
+
+
+def test_disabled_detectors_env(monkeypatch):
+    assert Settings.from_env().disabled_detectors == ()
+    monkeypatch.setenv("PIIHOLE_DISABLED_DETECTORS", "phone_number, IP_ADDRESS,")
+    assert Settings.from_env().disabled_detectors == ("PHONE_NUMBER", "IP_ADDRESS")

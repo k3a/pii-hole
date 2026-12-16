@@ -6,7 +6,12 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 import regex
-from presidio_analyzer import Pattern, PatternRecognizer, RecognizerResult
+from presidio_analyzer import (
+    EntityRecognizer,
+    Pattern,
+    PatternRecognizer,
+    RecognizerResult,
+)
 from presidio_analyzer.predefined_recognizers import (
     CreditCardRecognizer,
     EmailRecognizer,
@@ -48,6 +53,18 @@ KEYVALUE_SCORE = 0.7
 # recognition_metadata key carrying the rule for banlist matches, which have
 # no AnalysisExplanation. Presidio's own keys are namespaced "recognizer_*".
 RULE_KEY = "piihole_rule"
+
+
+# Built-in detectors, named by the entity type they produce: the names
+# PIIHOLE_DISABLED_DETECTORS accepts.
+BUILTIN_DETECTORS = (
+    "EMAIL_ADDRESS",
+    "PHONE_NUMBER",
+    "CREDIT_CARD",
+    "IP_ADDRESS",
+    "IBAN_CODE",
+    "SECRET",
+)
 
 
 def keep_span(entity_type: str, value: str, allowlist: frozenset[str]) -> bool:
@@ -107,14 +124,23 @@ class Detector:
             if keyvalue is not None
             else SECRET_PATTERNS
         )
-        self._recognizers = [
-            EmailRecognizer(),
-            PhoneRecognizer(),
-            CreditCardRecognizer(),
-            IpRecognizer(),
-            IbanRecognizer(),
-            PatternRecognizer(supported_entity="SECRET", patterns=secret_patterns),
-        ]
+        disabled = {name.upper() for name in settings.disabled_detectors}
+        unknown = disabled - set(BUILTIN_DETECTORS)
+        if unknown:
+            raise ValueError(
+                f"unknown detector(s) in PIIHOLE_DISABLED_DETECTORS: "
+                f"{', '.join(sorted(unknown))} "
+                f"(built-in: {', '.join(BUILTIN_DETECTORS)})"
+            )
+        recognizers: dict[str, EntityRecognizer] = {
+            "EMAIL_ADDRESS": EmailRecognizer(),
+            "PHONE_NUMBER": PhoneRecognizer(),
+            "CREDIT_CARD": CreditCardRecognizer(),
+            "IP_ADDRESS": IpRecognizer(),
+            "IBAN_CODE": IbanRecognizer(),
+            "SECRET": PatternRecognizer(supported_entity="SECRET", patterns=secret_patterns),
+        }
+        self._recognizers = [r for name, r in recognizers.items() if name not in disabled]
         # One compiled regex per line, not one big alternation: the regex
         # module rejects each pattern on its literal prefix almost for free,
         # while a combined `a|b|...` is tried at every position (measured ~25x
