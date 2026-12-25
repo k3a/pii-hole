@@ -1,9 +1,4 @@
-# Password hashes in crypt(3) / /etc/shadow format. Written for pii-hole, not
-# from gitleaks. Every pattern needs the $id$ prefix plus a body of at least 10
-# characters, which real hashes always exceed (the shortest, MD5-crypt, has a
-# 22 character digest), so short "$1$" style strings in shell or regex are left
-# alone. Raw hex digests (MD5, SHA-1, NTLM) are deliberately not matched: they
-# are indistinguishable from git SHAs and checksums. One regex per line.
+# common hash formats
 
 # crypt-hash: md5-crypt $1$, sha256-crypt $5$, sha512-crypt $6$, yescrypt $y$,
 # gost-yescrypt $gy$, scrypt $7$, bcrypt $2a$/$2b$/$2x$/$2y$, sunmd5, sha1-crypt
@@ -11,3 +6,38 @@
 \$(?:1|5|6|7|y|gy|2[abxy]?|apr1|md5|sha1|sha256|sha512)\$[./A-Z0-9$,=+-]{10,}
 # argon2-hash
 \$argon2(?:id|i|d)\$[./A-Z0-9$,=+-]{10,}
+# mariadb
+(?<![\w*])\*[0-9A-F]{40}(?![\w*])
+# caching_sha2_password
+\$A\$[0-9A-F]{3}\$.{20,60}?[./0-9A-Z]{43}(?![./0-9A-Z])
+# caching_sha2_password as hex
+\b0x244124[0-9A-F]{100,}
+# MariaDB ed25519
+(?<=ed25519\s+(?:USING|AS)\s+')[A-Z0-9+/]{43}(?=')
+# MariaDB parsec
+\bP\d+:[A-Z0-9+/]{16,}={0,2}:[A-Z0-9+/]{43}=?
+# PostgreSQL SCRAM and md5
+SCRAM-SHA-(?:1|256|512)\$\d+:[A-Z0-9+/=]+\$[A-Z0-9+/=]+:[A-Z0-9+/=]+
+\bmd5[0-9a-f]{32}\b
+# SQL Server
+\b0x0[12]00[0-9A-F]{44,}
+# Oracle
+\b(?:S:[0-9A-F]{60}|T:[0-9A-F]{160})\b
+# LDAP, htpasswd {SHA}, Atlassian
+\{(?:S?SHA(?:256|384|512)?|S?MD5|CRYPT|PBKDF2[A-Z0-9-]*|PKCS5S2)\}[A-Z0-9+/=.$,-]{16,}
+# Django
+\b(?:pbkdf2_sha(?:1|256)|bcrypt_sha256|scrypt|argon2)\$[A-Z0-9$,=+/.]{20,}
+# Werkzeug / Flask
+\b(?:pbkdf2:sha\d+(?::\d+)?|scrypt:\d+:\d+:\d+)\$[A-Z0-9]+\$[0-9A-F]{40,}
+# phpass (WordPress, phpBB) and Drupal 7
+\$[PHS]\$[./A-Z0-9]{31,}
+# Cisco type 8 and 9
+\$[89]\$[./A-Z0-9]{14}\$[./A-Z0-9]{43}
+# passlib PBKDF2
+\$pbkdf2(?:-sha\d+)?\$[A-Z0-9$,=+/.]{20,}
+# GRUB
+\bgrub\.pbkdf2\.sha512\.\d+\.[0-9A-F]+\.[0-9A-F]+
+# ASP.NET Identity
+\bAQAAAA[A-Z0-9+/]{70,}={0,2}
+# pwdump (LM:NT)
+(?<=:\d+:)[0-9A-F]{32}:[0-9A-F]{32}(?=:::)
